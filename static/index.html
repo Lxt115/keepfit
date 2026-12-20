@@ -75,6 +75,11 @@ main{flex:1;min-height:0;overflow-y:auto;padding:6px 16px 16px}
 .ib{width:40px;height:40px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--sub);flex:none}
 .ib.s{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff}.ib:disabled{opacity:.5}
 .badge{position:absolute;top:-4px;right:-4px;background:var(--or);color:#fff;border-radius:9px;font-size:10px;padding:0 5px}
+#thumbs{display:none;gap:8px;padding:8px 12px 0;overflow-x:auto;flex:none}
+#thumbs.on{display:flex}
+#thumbs .th{position:relative;flex:none;width:64px;height:64px;border-radius:12px;overflow:hidden;box-shadow:var(--sh);background:var(--card)}
+#thumbs .th img{width:100%;height:100%;object-fit:cover;display:block}
+#thumbs .th button{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;border:0;background:var(--rd);color:#fff;font-size:11px;line-height:18px;padding:0;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 nav{display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;border:0;background:none;padding:8px 0 6px;color:var(--sub);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px}
 nav button.on{color:var(--ac)}
@@ -135,11 +140,13 @@ svg.ch{width:100%;height:auto;margin-top:6px}
 </style></head><body>
 <header><button class="rb" id="prev" onclick="shift(-1)">‹</button><h1 id="title"></h1><button class="rb" id="next" onclick="shift(1)">›</button></header>
 <main id="main"></main>
+<div id="thumbs"></div>
 <div id="bar">
- <button class="ib" style="position:relative" onclick="document.getElementById('file').click()"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span class="badge" id="nimg" hidden></span></button>
+ <button class="ib" style="position:relative" onclick="pickImg()"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span class="badge" id="nimg" hidden></span></button>
  <textarea id="txt" rows="1" placeholder="说说你吃了什么、练了什么…"></textarea>
  <button class="ib s" id="send" onclick="send()"><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
  <input id="file" type="file" accept="image/*" multiple hidden>
+ <input id="cam" type="file" accept="image/*" capture="environment" hidden>
 </div>
 <nav>
  <button id="n-day" onclick="go('day')"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg>记录</button>
@@ -252,11 +259,11 @@ async function summary(){
     btn.textContent='🔄 重新生成';
   }catch(e){el.innerHTML=`<div class="adv-box err">${esc(e.message)}</div>`;btn.textContent='📊 生成综合建议'}
   btn.disabled=false}
-function closeDlg(){$('#modal').classList.remove('on')}
+function closeDlg(){$('#modal').classList.remove('on');$('#dlg-ok').style.display=''}
 function del(k,id){
   const m=$('#modal'),ok=$('#dlg-ok');
   $('#dlg-title').textContent='删除这条记录？';$('#dlg-body').textContent='删除后将无法恢复，确定要继续吗？';
-  ok.textContent='删除';ok.className='btn d';
+  ok.style.display='';ok.textContent='删除';ok.className='btn d';
   m.classList.add('on');
   ok.onclick=async()=>{ok.disabled=true;try{await api(k+'/'+id,{method:'DELETE'});closeDlg();render()}catch(e){alert('删除失败：'+e.message)}finally{ok.disabled=false}}}
 function drawChat(){
@@ -287,8 +294,20 @@ async function fin(i,s){
   m.busy=0;render()}
 function shrink(f){return new Promise(r=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1024/Math.max(im.width,im.height)),c=document.createElement('canvas');
   c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.8))};im.src=URL.createObjectURL(f)})}
-function badge(){const b=$('#nimg');b.hidden=!imgs.length;b.textContent=imgs.length}
+function badge(){const b=$('#nimg');b.hidden=!imgs.length;b.textContent=imgs.length;drawThumbs()}
+function drawThumbs(){
+  const el=$('#thumbs');if(!el)return;
+  el.classList.toggle('on',!!imgs.length);
+  el.innerHTML=imgs.map((u,i)=>`<div class="th"><img src="${u}" alt=""><button onclick="rmImg(${i})" aria-label="删除">✕</button></div>`).join('')}
+function rmImg(i){imgs.splice(i,1);badge()}
+function pickImg(){
+  const m=$('#modal'),ok=$('#dlg-ok');
+  $('#dlg-title').textContent='添加图片';
+  $('#dlg-body').innerHTML='<div class="btns"><button class="btn" onclick="closeDlg();document.getElementById(\'file\').click()">从相册选择</button><button class="btn p" onclick="closeDlg();document.getElementById(\'cam\').click()">拍照</button></div>';
+  ok.style.display='none';
+  m.classList.add('on')}
 $('#file').onchange=async e=>{for(const f of e.target.files)imgs.push(await shrink(f));e.target.value='';badge()};
+$('#cam').onchange=async e=>{for(const f of e.target.files)imgs.push(await shrink(f));e.target.value='';badge()};
 $('#txt').oninput=e=>{e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'};
 async function send(){
   const text=$('#txt').value.trim();if(!text&&!imgs.length)return;
@@ -375,7 +394,7 @@ function openExport(){
   <label style="margin-top:0">导出内容</label><div class="chk">`+[['w','体重'],['i','摄入'],['b','运动'],['s','睡眠']].map(([k,l])=>`<label><input type="checkbox" value="${k}" ${k===cur?'checked':''}>${l}</label>`).join('')+`</div>
   <label>开始日期</label><input class="f" id="e-s" type="date" value="${calMonth}-01">
   <label>结束日期</label><input class="f" id="e-e" type="date" value="${calMonth}-${String(last).padStart(2,'0')}"></div>`;
-  $('#dlg-ok').textContent='导出';$('#dlg-ok').className='btn p';
+  $('#dlg-ok').style.display='';$('#dlg-ok').textContent='导出';$('#dlg-ok').className='btn p';
   $('#dlg-ok').onclick=doExport;
   $('#modal').classList.add('on')}
 async function doExport(){
@@ -443,7 +462,7 @@ function openGoal(id){
   <label>创建日期</label><input class="f" id="g-cd" type="date" value="${g?g.created_date:ymd(new Date())}">
   <div class="row" style="margin-top:12px;border-top:0"><div class="n">启用此目标<small>启用后每日预算按此目标计算</small></div>
   <label class="sw"><input type="checkbox" id="g-en" ${g&&g.enabled?'checked':''}><i></i></label></div></div>`;
-  $('#dlg-ok').textContent='保存';$('#dlg-ok').className='btn p';
+  $('#dlg-ok').style.display='';$('#dlg-ok').textContent='保存';$('#dlg-ok').className='btn p';
   $('#dlg-ok').onclick=saveGoal;
   $('#modal').classList.add('on')}
 async function saveGoal(){
@@ -465,7 +484,7 @@ async function toggleGoal(id,on){
 function delGoal(id){
   const m=$('#modal'),ok=$('#dlg-ok');
   $('#dlg-title').textContent='删除这个目标？';$('#dlg-body').textContent='删除后将无法恢复，确定要继续吗？';
-  ok.textContent='删除';ok.className='btn d';
+  ok.style.display='';ok.textContent='删除';ok.className='btn d';
   m.classList.add('on');
   ok.onclick=async()=>{ok.disabled=true;try{await api('goals/'+id,{method:'DELETE'});closeDlg();goals=await api('goals');render()}catch(e){alert('删除失败：'+e.message)}finally{ok.disabled=false}}}
 api('profile').then(p=>{profile=p;if(!p.height_cm)view='set';render()}).catch(e=>{$('#main').innerHTML=`<div class="card err">无法连接后端：${esc(e.message)}</div>`});
