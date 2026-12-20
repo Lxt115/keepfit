@@ -339,15 +339,94 @@ def _month_bounds(month: str):
     return first.isoformat(), last.isoformat()
 
 
+@app.get("/api/weeks")
+def weeks(month: str):  # YYYY-MM，返回该月覆盖到的各周（周一至周日）平均体重
+    y, m = int(month[:4]), int(month[5:7])
+    first = dt.date(y, m, 1)
+    last = (first + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+    start = first - dt.timedelta(days=first.weekday())  # 回退到周一
+    end = last + dt.timedelta(days=6 - last.weekday())  # 前进到周日
+    with closing(db()) as c:
+        rows = c.execute("SELECT date, kg FROM weights WHERE date>=? AND date<=? ORDER BY date, id",
+                         (start.isoformat(), end.isoformat())).fetchall()
+    by_day = {}  # 同一天多次称重取最后一次
+    for r in rows:
+        by_day[r["date"]] = r["kg"]
+    out = []
+    d = start
+    while d <= end:
+        vals = [by_day[k] for k in ((d + dt.timedelta(days=i)).isoformat() for i in range(7)) if k in by_day]
+        if vals:
+            out.append({"start": d.isoformat(), "end": (d + dt.timedelta(days=6)).isoformat(),
+                        "avg": round(sum(vals) / len(vals), 2), "days": len(vals)})
+        d += dt.timedelta(days=7)
+    return out
+
+
 @app.get("/api/month")
 def month(month: str):  # YYYY-MM
     start, end = _month_bounds(month)
     return _day_map(start, end)
 
 
-@app.get("/api/range")
-def range_data(start: str, end: str):  # YYYY-MM-DD，跨月区间
-    return _day_map(start, end)
+@app.get("/api/export")
+def export(start: str, end: str, kinds: str):  # kinds: 逗号分隔 w,i,b,s
+    """导出区间内所选指标为 Excel，每个指标一个子表"""
+    from io import BytesIO
+    from urllib.parse import quote
+    from openpyxl import Workbook
+    from fastapi.responses import Response
+    try:
+        s, e = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+    except ValueError:
+        raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
+    if s > e:
+        s, e = e, s
+    start, end = s.isoformat(), e.isoformat()
+    ks = [k for k in ("w", "i", "b", "s") if k in kinds.split(",")]
+    if not ks:
+        raise HTTPException(400, "请至少选择一项")
+    with closing(db()) as c:
+        ws = c.execute("SELECT date, kg FROM weights WHERE date>=? AND date<=? ORDER BY date, id",
+                       (start, end)).fetchall()
+        ms = c.execute("SELECT date, time, meal_type, name, amount, kcal, carb, protein, fat FROM meals WHERE date>=? AND date<=? ORDER BY date, time, id",
+                       (start, end)).fetchall()
+        wo = c.execute("SELECT date, name, detail, kcal FROM workouts WHERE date>=? AND date<=? ORDER BY date, id",
+                       (start, end)).fetchall()
+        sl = c.execute("SELECT * FROM sleeps WHERE date>=? AND date<=? ORDER BY date, id",
+                       (start, end)).fetchall()
+    wb = Workbook()
+    wb.remove(wb.active)
+    if "w" in ks:
+        sh = wb.create_sheet("体重")
+        sh.append(["日期", "体重(kg)"])
+        for r in ws:
+            sh.append([r["date"], r["kg"]])
+    if "i" in ks:
+        sh = wb.create_sheet("摄入")
+        sh.append(["日期", "时间", "餐次", "食物", "份量", "热量(kcal)", "碳水(g)", "蛋白质(g)", "脂肪(g)"])
+        for r in ms:
+            sh.append([r["date"], r["time"], r["meal_type"], r["name"], r["amount"], r["kcal"], r["carb"], r["protein"], r["fat"]])
+    if "b" in ks:
+        sh = wb.create_sheet("运动")
+        sh.append(["日期", "项目", "详情", "消耗(kcal)"])
+        for r in wo:
+            sh.append([r["date"], r["name"], r["detail"], r["kcal"]])
+    if "s" in ks:
+        sh = wb.create_sheet("睡眠")
+        sh.append(["日期", "入睡时间", "起床时间", "夜间时长(h)", "午休入睡", "午休起床", "午休时长(h)", "总时长(h)", "备注"])
+        for r in sl:
+            night, nap = sleep_minutes(r["sleep_time"], r["wake_time"]), sleep_minutes(r["nap_sleep_time"], r["nap_wake_time"])
+            sh.append([r["date"], r["sleep_time"], r["wake_time"], round(night / 60, 2), r["nap_sleep_time"], r["nap_wake_time"],
+                       round(nap / 60, 2), round((night + nap) / 60, 2), r["note"]])
+    for sh in wb.worksheets:
+        for col in sh.columns:
+            sh.column_dimensions[col[0].column_letter].width = max(10, min(40, max(len(str(x.value or "")) for x in col) * 2 + 2))
+    buf = BytesIO()
+    wb.save(buf)
+    name = f"keepfit_{start}_{end}.xlsx"
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename=keepfit.xlsx; filename*=UTF-8''{quote(name)}"})
 
 
 @app.delete("/api/{kind}/{id}")
