@@ -151,6 +151,7 @@ svg.ch{width:100%;height:auto;margin-top:6px}
 <nav>
  <button id="n-day" onclick="go('day')"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg>记录</button>
  <button id="n-cal" onclick="go('cal')"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>日历</button>
+ <button id="n-trend" onclick="go('trend')"><svg class="i" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>趋势</button>
  <button id="n-set" onclick="go('set')"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 5-6 8-6s7 2 8 6"/></svg>我的</button>
 </nav>
 <div id="modal" onclick="if(event.target===this)closeDlg()">
@@ -182,7 +183,7 @@ function sleepTxt(s){
   }
   return h||'—'}
 const MI={'早餐':'🌅','午餐':'🍱','晚餐':'🌙','加餐':'🍎'};
-let token=localStorage.t||'',date=ymd(new Date()),view='day',imgs=[],chat={},profile={},calMonth=date.slice(0,7),calMode='c',wMode='d';
+let token=localStorage.t||'',date=ymd(new Date()),view='day',imgs=[],chat={},profile={},calMonth=date.slice(0,7),trendMode='w',wMode='d';
 const cache={};  // GET 请求缓存：key -> 数据，用于切换标签时秒开
 async function api(p,o={}){
   const method=o.method||'GET',key=method==='GET'?p:null;
@@ -205,7 +206,7 @@ function shift(n){
   render()}
 async function render(){
   try{
-    ['day','cal','set'].forEach(v=>$('#n-'+v).classList.toggle('on',v===view));
+    ['day','cal','trend','set'].forEach(v=>$('#n-'+v).classList.toggle('on',v===view));
     $('#bar').style.display=view==='day'?'flex':'none';
     $('#prev').style.visibility=$('#next').style.visibility=view==='set'?'hidden':'visible';
     if(view==='day'){
@@ -213,6 +214,7 @@ async function render(){
       $('#title').innerHTML=`${dd.toLocaleDateString('zh-CN',{month:'long',day:'numeric'})}<small>${dd.toLocaleDateString('zh-CN',{weekday:'long'})}${date===ymd(new Date())?' · 今天':''}</small>`;
       await renderDay();$('#main').scrollTop=0}
     else if(view==='cal'){const[y,m]=calMonth.split('-');$('#title').innerHTML=`${y}年${+m}月`;await renderCal()}
+    else if(view==='trend'){const[y,m]=calMonth.split('-');$('#title').innerHTML=`${y}年${+m}月`;await renderTrend()}
     else{$('#title').innerHTML='我的';await renderSet()}
   }catch(e){$('#main').innerHTML=`<div class="card err">出错了：${esc(e.message)}</div>`}}
 async function renderDay(){
@@ -368,15 +370,8 @@ async function renderCal(){
   const data=await api(key);drawCal(data)}
 function drawCal(data){
   const[y,m]=calMonth.split('-').map(Number);
-  const seg=`<div class="seg">`+[['c','日历'],['w','体重'],['i','摄入'],['b','运动'],['s','睡眠']].map(([k,l])=>`<button class="${calMode===k?'on':''}" onclick="calMode='${k}';render()">${l}</button>`).join('')+`<button onclick="openExport()" title="导出">📤</button></div>`;
-  if(calMode==='w'){
-    const sub=`<div class="seg sub">`+[['d','每日'],['w','每周']].map(([k,l])=>`<button class="${wMode===k?'on':''}" onclick="wMode='${k}';render()">${l}</button>`).join('')+`</div>`;
-    if(wMode==='w'){$('#main').innerHTML=seg+sub+`<div class="card empty" style="text-align:center">加载中…</div>`;
-      api('weeks?month='+calMonth).then(w=>{$('#main').innerHTML=seg+sub+chartWeek(w)}).catch(e=>{$('#main').innerHTML=seg+sub+`<div class="card err">出错了：${esc(e.message)}</div>`});return}
-    $('#main').innerHTML=seg+sub+chart(data,y,m,calMode);return}
-  if(calMode!=='c'){$('#main').innerHTML=seg+chart(data,y,m,calMode);return}
   const first=(new Date(y,m-1,1).getDay()+6)%7,n=new Date(y,m,0).getDate(),td=ymd(new Date());
-  let h=seg+'<div class="cal">'+[...'一二三四五六日'].map(x=>`<div class="wd">${x}</div>`).join('')+'<i></i>'.repeat(first);
+  let h='<div class="cal">'+[...'一二三四五六日'].map(x=>`<div class="wd">${x}</div>`).join('')+'<i></i>'.repeat(first);
   let total=0,days=0;
   for(let i=1;i<=n;i++){const k=`${calMonth}-${String(i).padStart(2,'0')}`,v=data[k];
     let net='';
@@ -386,9 +381,22 @@ function drawCal(data){
   if(days){const kg=Math.abs(total)/7700;
     h+=`<div class="sec" style="margin-top:12px"><em style="margin-left:auto">本月累计${total<=0?'热量缺口':'热量增量'} ${total>0?'+':''}${total} kcal · 约${total<=0?'减重':'增重'} ${kg.toFixed(2)} kg</em></div>`}
   $('#main').innerHTML=h}
+async function renderTrend(){
+  const key='month?month='+calMonth;
+  if(cache[key])drawTrend(cache[key]);  // 有缓存先秒开
+  const data=await api(key);drawTrend(data)}
+function drawTrend(data){
+  const[y,m]=calMonth.split('-').map(Number);
+  const seg=`<div class="seg">`+[['w','体重'],['i','摄入'],['b','运动'],['s','睡眠']].map(([k,l])=>`<button class="${trendMode===k?'on':''}" onclick="trendMode='${k}';render()">${l}</button>`).join('')+`<button onclick="openExport()" title="导出" style="display:flex;align-items:center;justify-content:center"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button></div>`;
+  if(trendMode==='w'){
+    const sub=`<div class="seg sub">`+[['d','每日'],['w','每周']].map(([k,l])=>`<button class="${wMode===k?'on':''}" onclick="wMode='${k}';render()">${l}</button>`).join('')+`</div>`;
+    if(wMode==='w'){$('#main').innerHTML=seg+sub+`<div class="card empty" style="text-align:center">加载中…</div>`;
+      api('weeks?month='+calMonth).then(w=>{$('#main').innerHTML=seg+sub+chartWeek(w)}).catch(e=>{$('#main').innerHTML=seg+sub+`<div class="card err">出错了：${esc(e.message)}</div>`});return}
+    $('#main').innerHTML=seg+sub+chart(data,y,m,trendMode);return}
+  $('#main').innerHTML=seg+chart(data,y,m,trendMode)}
 function openExport(){
   const[y,m]=calMonth.split('-').map(Number),last=new Date(y,m,0).getDate();
-  const cur=calMode==='c'?'w':calMode;
+  const cur=trendMode;
   $('#dlg-title').textContent='导出数据';
   $('#dlg-body').innerHTML=`<div style="text-align:left">
   <label style="margin-top:0">导出内容</label><div class="chk">`+[['w','体重'],['i','摄入'],['b','运动'],['s','睡眠']].map(([k,l])=>`<label><input type="checkbox" value="${k}" ${k===cur?'checked':''}>${l}</label>`).join('')+`</div>
