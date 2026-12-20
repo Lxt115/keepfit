@@ -19,8 +19,10 @@ def db():
 
 with closing(db()) as c:
     c.executescript("""
-    CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1), sex TEXT, age INT,
-      height_cm REAL, weight_kg REAL, target_weight_kg REAL, target_date TEXT, bmr REAL);
+    CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1), sex TEXT, birth TEXT,
+      height_cm REAL);
+    CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, target_weight_kg REAL, target_date TEXT,
+      start_weight_kg REAL, created_date TEXT, enabled INT DEFAULT 0);
     CREATE TABLE IF NOT EXISTS meals(id INTEGER PRIMARY KEY, date TEXT, time TEXT, meal_type TEXT,
       name TEXT, amount TEXT, kcal REAL);
     CREATE TABLE IF NOT EXISTS workouts(id INTEGER PRIMARY KEY, date TEXT, name TEXT, detail TEXT, kcal REAL);
@@ -35,8 +37,14 @@ with closing(db()) as c:
         if col not in cols:
             c.execute(f"ALTER TABLE sleeps ADD COLUMN {col} TEXT")
     pcols = {r["name"] for r in c.execute("PRAGMA table_info(profile)")}
-    if "bmr" not in pcols:  # 兼容旧库
-        c.execute("ALTER TABLE profile ADD COLUMN bmr REAL")
+    if "birth" not in pcols:  # 兼容旧库：年龄改为出生年月，旧目标迁到 goals 表
+        c.execute("ALTER TABLE profile ADD COLUMN birth TEXT")
+        if "age" in pcols:
+            c.execute("UPDATE profile SET birth=printf('%04d-01', CAST(strftime('%Y','now') AS INT) - age) WHERE birth IS NULL AND age IS NOT NULL")
+        if "target_weight_kg" in pcols and not c.execute("SELECT 1 FROM goals LIMIT 1").fetchone():
+            c.execute("""INSERT INTO goals(target_weight_kg,target_date,start_weight_kg,created_date,enabled)
+                SELECT target_weight_kg,target_date,weight_kg,date('now'),1 FROM profile
+                WHERE id=1 AND target_weight_kg IS NOT NULL""")
     mcols = {r["name"] for r in c.execute("PRAGMA table_info(meals)")}
     for col in ("carb", "protein", "fat"):  # 兼容旧库，旧记录留空
         if col not in mcols:
@@ -60,60 +68,158 @@ def get_profile():
 
 class Profile(BaseModel):
     sex: str = "male"
-    age: int
+    birth: str
     height_cm: float
-    weight_kg: float
-    target_weight_kg: float
-    target_date: str
-    bmr: float | None = None
 
 
 @app.get("/api/profile")
 def profile_get():
-    return get_profile() or {}
+    p = get_profile() or {}
+    p["latest_weight"] = latest_weight()  # 最近一次称重，供基本信息卡片展示
+    return p
 
 
 @app.post("/api/profile")
 def profile_set(p: Profile):
     try:
-        ok = dt.date.fromisoformat(p.target_date) > dt.date.today()
+        dt.date.fromisoformat(p.birth + "-01")
     except ValueError:
-        ok = False
-    if not ok:
-        raise HTTPException(400, "目标日期必须晚于今天")
+        raise HTTPException(400, "出生年月格式应为 YYYY-MM")
     with closing(db()) as c:
-        c.execute("REPLACE INTO profile VALUES(1,?,?,?,?,?,?,?)",
-                  (p.sex, p.age, p.height_cm, p.weight_kg, p.target_weight_kg, p.target_date, p.bmr))
+        c.execute("REPLACE INTO profile(id,sex,birth,height_cm) VALUES(1,?,?,?)",
+                  (p.sex, p.birth, p.height_cm))
         c.commit()
     return {"ok": True}
 
 
-def bmr_value(p=None):
-    """基础代谢率：优先用档案里手填的 bmr，否则按 Mifflin-St Jeor 公式估算（体重优先取最近一次称重）"""
-    p = p or get_profile()
-    if not p:
-        return 0
+class Goal(BaseModel):
+    target_weight_kg: float
+    target_date: str
+    start_weight_kg: float
+    created_date: str
+    enabled: bool = False
+
+
+def get_goal(gid: int):
+    with closing(db()) as c:
+        r = c.execute("SELECT * FROM goals WHERE id=?", (gid,)).fetchone()
+    return dict(r) if r else None
+
+
+def active_goal():
+    """当前启用的目标（最多一个）"""
+    with closing(db()) as c:
+        r = c.execute("SELECT * FROM goals WHERE enabled=1 ORDER BY id DESC LIMIT 1").fetchone()
+    return dict(r) if r else None
+
+
+@app.get("/api/goals")
+def goals_list():
+    with closing(db()) as c:
+        return [dict(r) for r in c.execute("SELECT * FROM goals ORDER BY id DESC")]
+
+
+@app.post("/api/goals")
+def goal_create(g: Goal):
+    try:
+        dt.date.fromisoformat(g.target_date)
+        dt.date.fromisoformat(g.created_date)
+    except ValueError:
+        raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
+    with closing(db()) as c:
+        if g.enabled:
+            c.execute("UPDATE goals SET enabled=0")
+        cur = c.execute("INSERT INTO goals(target_weight_kg,target_date,start_weight_kg,created_date,enabled) VALUES(?,?,?,?,?)",
+                        (g.target_weight_kg, g.target_date, g.start_weight_kg, g.created_date, int(g.enabled)))
+        c.commit()
+        return {"id": cur.lastrowid}
+
+
+@app.put("/api/goals/{gid}")
+def goal_update(gid: int, g: Goal):
+    if not get_goal(gid):
+        raise HTTPException(404)
+    try:
+        dt.date.fromisoformat(g.target_date)
+        dt.date.fromisoformat(g.created_date)
+    except ValueError:
+        raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
+    with closing(db()) as c:
+        if g.enabled:
+            c.execute("UPDATE goals SET enabled=0")
+        c.execute("UPDATE goals SET target_weight_kg=?,target_date=?,start_weight_kg=?,created_date=?,enabled=? WHERE id=?",
+                  (g.target_weight_kg, g.target_date, g.start_weight_kg, g.created_date, int(g.enabled), gid))
+        c.commit()
+    return {"ok": True}
+
+
+@app.post("/api/goals/{gid}/enable")
+def goal_enable(gid: int):
+    if not get_goal(gid):
+        raise HTTPException(404)
+    with closing(db()) as c:
+        c.execute("UPDATE goals SET enabled=0")
+        c.execute("UPDATE goals SET enabled=1 WHERE id=?", (gid,))
+        c.commit()
+    return {"ok": True}
+
+
+@app.delete("/api/goals/{gid}")
+def goal_delete(gid: int):
+    with closing(db()) as c:
+        c.execute("DELETE FROM goals WHERE id=?", (gid,))
+        c.commit()
+    return {"ok": True}
+
+
+def latest_weight():
+    """最近一次称重（无记录返回 None）"""
     with closing(db()) as c:
         r = c.execute("SELECT kg FROM weights ORDER BY date DESC, id DESC LIMIT 1").fetchone()
-    weight = r["kg"] if r else p["weight_kg"]  # 优先用最近一次称重
-    return p["bmr"] or (10 * weight + 6.25 * p["height_cm"] - 5 * p["age"] + (5 if p["sex"] == "male" else -161))
+    return r["kg"] if r else None
+
+
+def age_of(birth: str):
+    """出生年月（YYYY-MM）换算周岁"""
+    try:
+        y, m = int(birth[:4]), int(birth[5:7])
+    except Exception:
+        return None
+    t = dt.date.today()
+    return t.year - y - (1 if t.month < m else 0)
+
+
+def bmr_value(p=None):
+    """基础代谢率：按 Mifflin-St Jeor 公式计算（体重取最近一次称重）"""
+    p = p or get_profile()
+    if not p or not p.get("height_cm") or not p.get("birth"):
+        return 0
+    weight = latest_weight()
+    if weight is None:
+        return 0
+    age = age_of(p["birth"])
+    return 10 * weight + 6.25 * p["height_cm"] - 5 * age + (5 if p["sex"] == "male" else -161)
 
 
 def budget(burn, p=None):
-    """基础代谢*1.2(久坐系数,运动单独记) - 为达成目标每日需要的热量缺口 + 运动消耗"""
+    """基础代谢*1.2(久坐系数,运动单独记) - 为达成启用目标每日需要的热量缺口 + 运动消耗"""
     p = p or get_profile()
     if not p:
         return {}
-    with closing(db()) as c:
-        r = c.execute("SELECT kg FROM weights ORDER BY date DESC, id DESC LIMIT 1").fetchone()
-    weight = r["kg"] if r else p["weight_kg"]  # 优先用最近一次称重
+    weight = latest_weight()
     bmr = bmr_value(p)
+    if weight is None or not bmr:
+        return {}
     base = bmr * 1.2
-    try:
-        days = max((dt.date.fromisoformat(p["target_date"]) - dt.date.today()).days, 1)
-    except Exception:
-        days = 90
-    deficit = min(max((weight - p["target_weight_kg"]) * 7700 / days, 0), 1000)
+    g = active_goal()
+    if g:
+        try:
+            days = max((dt.date.fromisoformat(g["target_date"]) - dt.date.today()).days, 1)
+        except Exception:
+            days = 90
+        deficit = min(max((weight - g["target_weight_kg"]) * 7700 / days, 0), 1000)
+    else:
+        deficit = 0
     return {"bmr": round(bmr), "base": round(base), "deficit": round(deficit),
             "budget": round(base - deficit + burn)}
 
@@ -148,9 +254,7 @@ def macros(date: str, burn: float = 0):
         protein += kcal * p_ / 4
         fat += kcal * f_ / 9
     # 理想值：蛋白质按体重 1.6g/kg，脂肪占预算 25%，碳水占剩余热量
-    with closing(db()) as c:
-        r = c.execute("SELECT kg FROM weights ORDER BY date DESC, id DESC LIMIT 1").fetchone()
-    weight = r["kg"] if r else p.get("weight_kg") or 65
+    weight = latest_weight() or 65
     bud = budget(burn, p).get("budget") or 0
     ideal_protein = round(weight * 1.6)
     ideal_fat = round(bud * .25 / 9)
@@ -325,8 +429,7 @@ def call_model(msgs):
 
 @app.post("/api/parse")
 def parse(b: ParseIn):
-    p = get_profile() or {}
-    sys = SYSTEM.format(today=b.today, now=b.now, date=b.date, weight=p.get("weight_kg", 65),
+    sys = SYSTEM.format(today=b.today, now=b.now, date=b.date, weight=latest_weight() or 65,
                         history=meal_history() if needs_history(b.text) else "（本次未引用历史记录）")
     content = [{"type": "text", "text": b.text or "（见图片）"}]
     content += [{"type": "image_url", "image_url": {"url": u}} for u in b.images]
@@ -392,9 +495,10 @@ def summary(b: SummaryIn):
     if not intake:
         raise HTTPException(400, "当天还没有饮食记录")
     m = macros(b.date, burn)
+    g = active_goal() or {}
     sys = SUMMARY_SYSTEM.format(
-        sex="女" if p.get("sex") == "female" else "男", age=p.get("age", "-"),
-        weight=p.get("weight_kg", "-"), target=p.get("target_weight_kg", "-"),
+        sex="女" if p.get("sex") == "female" else "男", age=age_of(p.get("birth")) or "-",
+        weight=latest_weight() or "-", target=g.get("target_weight_kg", "-"),
         budget=budget(burn).get("budget", "-"), intake=round(intake), burn=round(burn),
         carb=m["carb"], protein=m["protein"], fat=m["fat"],
         ideal_carb=m["ideal"]["carb"], ideal_protein=m["ideal"]["protein"], ideal_fat=m["ideal"]["fat"],

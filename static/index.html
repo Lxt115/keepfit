@@ -100,14 +100,34 @@ input[type=date].f::-webkit-calendar-picker-indicator,input[type=month].f::-webk
 svg.ch{width:100%;height:auto;margin-top:6px}
 #modal{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.4);backdrop-filter:blur(2px)}
 #modal.on{display:flex}
-.dlg{width:100%;max-width:320px;background:var(--card);border-radius:22px;padding:22px 20px 16px;box-shadow:0 20px 50px rgba(0,0,0,.28);text-align:center;animation:pop .18s ease-out}
+.dlg{width:100%;max-width:340px;max-height:90vh;overflow-y:auto;background:var(--card);border-radius:22px;padding:22px 20px 16px;box-shadow:0 20px 50px rgba(0,0,0,.28);text-align:center;animation:pop .18s ease-out}
 @keyframes pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
 .dlg .ic{width:52px;height:52px;margin:0 auto 12px;border-radius:50%;background:rgba(239,68,68,.12);color:var(--rd);display:flex;align-items:center;justify-content:center}
 .dlg .ic svg{width:26px;height:26px}
 .dlg h3{margin:0 0 6px;font-size:17px}
 .dlg p{margin:0 0 18px;font-size:13px;color:var(--sub);line-height:1.5}
+.dlg p:has(.f){margin:0 0 14px;color:var(--tx)}
 .dlg .btns{margin-top:0}
 .dlg .btn.d{background:linear-gradient(135deg,#f97316,#ef4444);color:#fff;border:0}
+.sw{position:relative;width:46px;height:26px;flex:none;display:inline-block}
+.sw input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+.sw i{position:absolute;inset:0;border-radius:13px;background:var(--bd);transition:background .2s}
+.sw i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s}
+.sw input:checked+i{background:var(--ac)}.sw input:checked+i::after{transform:translateX(20px)}
+.gcard{border:1px solid var(--bd);border-radius:16px;padding:12px 14px;margin-top:10px;background:var(--bg)}
+.gcard.on{border-color:var(--ac);background:linear-gradient(180deg,var(--card),rgba(16,185,129,.08))}
+.gcard .gh{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.gcard .gh b{font-size:17px}.gcard .gh b small{font-weight:400;font-size:12px;color:var(--sub);margin-left:4px}
+.gcard .gm{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px;font-size:13px}
+.gcard .gm span{color:var(--sub)}.gcard .gm b{font-weight:600}
+.gcard .ga{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.gcard .ga button{border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:4px 12px;font-size:13px;color:var(--sub)}
+.gcard .ga button.d{color:var(--rd)}
+.pinfo{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.pinfo label{margin:0}
+.pinfo .full{grid-column:1/-1}
+.pinfo .ro{padding:12px;border:1px dashed var(--bd);border-radius:12px;background:var(--bg);font-size:16px;font-weight:600}
+.pinfo .ro small{display:block;font-size:12px;color:var(--sub);font-weight:400}
 </style></head><body>
 <header><button class="rb" id="prev" onclick="shift(-1)">‹</button><h1 id="title"></h1><button class="rb" id="next" onclick="shift(1)">›</button></header>
 <main id="main"></main>
@@ -119,14 +139,15 @@ svg.ch{width:100%;height:auto;margin-top:6px}
 </div>
 <nav>
  <button id="n-day" onclick="go('day')"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg>记录</button>
- <button id="n-cal" onclick="go('cal')"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>数据</button>
+ <button id="n-trend" onclick="go('trend')"><svg class="i" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>趋势</button>
+ <button id="n-cal" onclick="go('cal')"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>日历</button>
  <button id="n-set" onclick="go('set')"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 5-6 8-6s7 2 8 6"/></svg>目标</button>
 </nav>
 <div id="modal" onclick="if(event.target===this)closeDlg()">
  <div class="dlg">
   <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></div>
-  <h3>删除这条记录？</h3>
-  <p>删除后将无法恢复，确定要继续吗？</p>
+  <h3 id="dlg-title">删除这条记录？</h3>
+  <p id="dlg-body">删除后将无法恢复，确定要继续吗？</p>
   <div class="btns"><button class="btn" onclick="closeDlg()">取消</button><button class="btn d" id="dlg-ok">删除</button></div>
  </div>
 </div>
@@ -169,29 +190,31 @@ async function api(p,o={}){
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function go(v){view=v;metric=null;render()}
 function shift(n){
-  if(view==='cal'){
-    if(metric){if(n<0)metric=null;render();return}
-    const[y,m]=calMonth.split('-').map(Number);calMonth=ymd(new Date(y,m-1+n,1)).slice(0,7);
-  }else{const d=new Date(date+'T00:00');d.setDate(d.getDate()+n);date=ymd(d)}
-  render()}
+  if(view==='cal'){const[y,m]=calMonth.split('-').map(Number);calMonth=ymd(new Date(y,m-1+n,1)).slice(0,7);render()}
+  else if(view==='trend'){if(metric&&n<0){metric=null;render()}}
+  else{const d=new Date(date+'T00:00');d.setDate(d.getDate()+n);date=ymd(d);render()}}
 async function render(){
   try{
-    ['day','cal','set'].forEach(v=>$('#n-'+v).classList.toggle('on',v===view));
+    ['day','trend','cal','set'].forEach(v=>$('#n-'+v).classList.toggle('on',v===view));
     $('#bar').style.display=view==='day'?'flex':'none';
     if(view==='day'){
       $('#prev').style.visibility=$('#next').style.visibility='visible';
       const dd=new Date(date+'T00:00');
       $('#title').innerHTML=`${dd.toLocaleDateString('zh-CN',{month:'long',day:'numeric'})}<small>${dd.toLocaleDateString('zh-CN',{weekday:'long'})}${date===ymd(new Date())?' · 今天':''}</small>`;
       await renderDay();$('#main').scrollTop=0}
-    else if(view==='cal'){
+    else if(view==='trend'){
       if(metric){
         $('#prev').style.visibility='visible';$('#next').style.visibility='hidden';
         $('#title').innerHTML=metricLabel(metric);
         await renderMetric();}
       else{
-        $('#prev').style.visibility=$('#next').style.visibility='visible';
-        const[y,m]=calMonth.split('-');$('#title').innerHTML=`${y}年${+m}月`;
-        await renderCal();}}
+        $('#prev').style.visibility=$('#next').style.visibility='hidden';
+        $('#title').innerHTML='趋势';
+        $('#main').innerHTML=metricList();}}
+    else if(view==='cal'){
+      $('#prev').style.visibility=$('#next').style.visibility='visible';
+      const[y,m]=calMonth.split('-');$('#title').innerHTML=`${y}年${+m}月`;
+      await renderCal();}
     else{$('#prev').style.visibility=$('#next').style.visibility='hidden';$('#title').innerHTML='我的目标';await renderSet()}
   }catch(e){$('#main').innerHTML=`<div class="card err">出错了：${esc(e.message)}</div>`}}
 async function renderDay(){
@@ -203,7 +226,7 @@ function drawDay(d){
   let h=`<section class="hero ${over?'over':''}"><div class="ring"><svg viewBox="0 0 128 128"><circle class="tr" cx="64" cy="64" r="54"/><circle class="pg" cx="64" cy="64" r="54" style="stroke-dasharray:${C*pct} ${C}"/></svg>
   <div class="mid"><b>${left==null?'-':Math.abs(left)}</b><span>${over?'已超出 kcal':'还可摄入 kcal'}</span></div></div>
   <div class="stats"><div><span>摄入</span><b>${d.intake}</b></div><div><span>运动消耗</span><b>${d.burn}</b></div><div><span>今日预算</span><b>${bud??'-'}</b></div></div></section>`;
-  if(!profile.height_cm)h+=`<div class="card">👉 先到「目标」页填写身高体重和减肥目标，才能计算每日预算。</div>`;
+  if(!profile.height_cm)h+=`<div class="card">👉 先到「目标」页填写基本信息和减肥目标，才能计算每日预算。</div>`;
   h+=`<div class="card"><div class="sec tap" onclick="fold(this)">饮食<em>${d.intake} kcal<span class="ar">▾</span></em></div><div class="body">`;
   h+=`<div id="mac"></div>`;
   if(!d.meals.length)h+=`<div class="empty">还没有记录</div>`;
@@ -241,6 +264,8 @@ async function summary(){
 function closeDlg(){$('#modal').classList.remove('on')}
 function del(k,id){
   const m=$('#modal'),ok=$('#dlg-ok');
+  $('#dlg-title').textContent='删除这条记录？';$('#dlg-body').textContent='删除后将无法恢复，确定要继续吗？';
+  ok.textContent='删除';ok.className='btn d';
   m.classList.add('on');
   ok.onclick=async()=>{ok.disabled=true;try{await api(k+'/'+id,{method:'DELETE'});closeDlg();render()}catch(e){alert('删除失败：'+e.message)}finally{ok.disabled=false}}}
 function drawChat(){
@@ -291,7 +316,7 @@ async function send(){
 const METRIC_LABEL={w:'体重',i:'摄入',b:'运动',s:'睡眠'};
 const METRIC_ICON={w:'⚖️',i:'🍱',b:'🏃',s:'😴'};
 function metricLabel(k){return METRIC_LABEL[k]}
-function openMetric(k){metric=k;rangeStart=rangeEnd=calMonth;gMode='d';render()}
+function openMetric(k){metric=k;rangeStart=rangeEnd=ymd(new Date()).slice(0,7);gMode='d';render()}
 function metricList(){
   const items=['w','i','b','s'].map(k=>`<div class="row" style="cursor:pointer" onclick="openMetric('${k}')"><div class="n">${METRIC_ICON[k]} ${METRIC_LABEL[k]}</div><div class="k" style="color:var(--sub);font-size:16px">›</div></div>`).join('');
   return `<div class="card"><div class="sec">趋势</div>${items}</div>`}
@@ -371,24 +396,74 @@ function drawCal(data){
   h+='</div>';
   if(days){const kg=Math.abs(total)/7700;
     h+=`<div class="sec" style="margin-top:12px"><em style="margin-left:auto">本月累计${total<=0?'热量缺口':'热量增量'} ${total>0?'+':''}${total} kcal · 约${total<=0?'减重':'增重'} ${kg.toFixed(2)} kg</em></div>`}
-  h+=metricList();
   $('#main').innerHTML=h}
+let goals=[],goalEdit=null;
 async function renderSet(){
-  if(cache.profile)drawSet(cache.profile);  // 有缓存先秒开
-  profile=await api('profile');drawSet(profile)}
-function drawSet(p){
-  const f=(id,l,t,v,x='')=>`<label>${l}</label><input class="f" id="f-${id}" type="${t}" ${x} value="${v??''}">`;
-  const est=Math.round(10*(p.weight_kg||0)+6.25*(p.height_cm||0)-5*(p.age||0)+(p.sex==='female'?-161:5));
-  $('#main').innerHTML=`<div class="card"><label style="margin-top:0">性别</label><select class="f" id="f-sex"><option value="male">男</option><option value="female">女</option></select>
-  ${f('age','年龄','number',p.age,'inputmode=numeric')}${f('h','身高 (cm)','number',p.height_cm,'step=0.1 inputmode=decimal')}${f('w','当前体重 (kg)','number',p.weight_kg,'step=0.1 inputmode=decimal')}
-  ${f('tw','目标体重 (kg)','number',p.target_weight_kg,'step=0.1 inputmode=decimal')}${f('td','目标日期','date',p.target_date,'min='+ymd(new Date()))}
-  ${f('bmr','基础代谢 (kcal)','number',p.bmr??est,'step=1 inputmode=numeric')}
-  <button class="btn p" style="margin-top:20px;width:100%" onclick="saveP()">保存</button></div>`;
+  if(cache.profile&&cache.goals)drawSet(cache.profile,cache.goals);  // 有缓存先秒开
+  const[p,gs]=await Promise.all([api('profile'),api('goals')]);
+  profile=p;goals=gs;drawSet(p,gs)}
+function ageOf(b){const[y,m]=String(b||'').split('-').map(Number);if(!y||!m)return null;const t=new Date();return t.getFullYear()-y-(t.getMonth()+1<m?1:0)}
+function bmrOf(p,w){const a=ageOf(p.birth);if(!a||!p.height_cm||!w)return null;return Math.round(10*w+6.25*p.height_cm-5*a+(p.sex==='female'?-161:5))}
+function drawSet(p,gs){
+  const w=p.latest_weight,bmr=bmrOf(p,w);
+  let h=`<div class="card"><div class="sec">基本信息</div><div class="pinfo">
+  <div><label>性别</label><select class="f" id="f-sex"><option value="male">男</option><option value="female">女</option></select></div>
+  <div><label>出生年月</label><input class="f" id="f-birth" type="month" value="${esc(p.birth||'')}"></div>
+  <div><label>身高 (cm)</label><input class="f" id="f-h" type="number" step="0.1" inputmode="decimal" value="${p.height_cm??''}"></div>
+  <div><label>体重 (kg)</label><div class="ro">${w!=null?w+' kg':'—'}<small>${w!=null?'取最近一次称重':'暂无称重记录'}</small></div></div>
+  <div><label>日期</label><div class="ro">${ymd(new Date())}</div></div>
+  <div><label>基础代谢 (kcal)</label><div class="ro">${bmr??'—'}<small>${bmr?'Mifflin-St Jeor 公式':'需填写出生年月、身高并记录体重'}</small></div></div>
+  </div><button class="btn p" style="margin-top:14px;width:100%" onclick="saveP()">保存基本信息</button></div>`;
+  h+=`<div class="card"><div class="sec">我的目标<em>${gs.length} 个</em></div>`;
+  if(!gs.length)h+=`<div class="empty">还没有目标，点击下方按钮创建</div>`;
+  for(const g of gs){
+    h+=`<div class="gcard ${g.enabled?'on':''}"><div class="gh"><b>${g.target_weight_kg} kg<small>目标体重</small></b>
+    <label class="sw" title="启用"><input type="checkbox" ${g.enabled?'checked':''} onchange="toggleGoal(${g.id},this.checked)"><i></i></label></div>
+    <div class="gm"><div><span>目标日期</span> <b>${esc(g.target_date)}</b></div><div><span>创建时体重</span> <b>${g.start_weight_kg} kg</b></div>
+    <div><span>创建日期</span> <b>${esc(g.created_date)}</b></div><div><span>状态</span> <b style="color:${g.enabled?'var(--ac)':'var(--sub)'}">${g.enabled?'已启用':'未启用'}</b></div></div>
+    <div class="ga"><button onclick="openGoal(${g.id})">编辑</button><button class="d" onclick="delGoal(${g.id})">删除</button></div></div>`}
+  h+=`<button class="btn adv" onclick="openGoal()">＋ 创建目标</button></div>`;
+  $('#main').innerHTML=h;
   $('#f-sex').value=p.sex||'male'}
 async function saveP(){
   const g=i=>$('#f-'+i).value;
-  if(!g('age')||!g('h')||!g('w')||!g('tw')||!g('td'))return alert('请填完整');
-  try{await api('profile',{method:'POST',body:{sex:g('sex'),age:+g('age'),height_cm:+g('h'),weight_kg:+g('w'),target_weight_kg:+g('tw'),target_date:g('td'),bmr:g('bmr')?+g('bmr'):null}});
-    profile=await api('profile');go('day')}catch(e){alert('保存失败：'+e.message)}}
+  if(!g('birth')||!g('h'))return alert('请填写出生年月和身高');
+  try{await api('profile',{method:'POST',body:{sex:g('sex'),birth:g('birth'),height_cm:+g('h')}});
+    profile=await api('profile');render()}catch(e){alert('保存失败：'+e.message)}}
+function openGoal(id){
+  const g=id?goals.find(x=>x.id===id):null;goalEdit=g||null;
+  const w=profile.latest_weight;
+  $('#dlg-title').textContent=g?'编辑目标':'创建目标';
+  $('#dlg-body').innerHTML=`<div style="text-align:left"><label>目标体重 (kg)</label><input class="f" id="g-tw" type="number" step="0.1" inputmode="decimal" value="${g?g.target_weight_kg:''}">
+  <label>目标日期</label><input class="f" id="g-td" type="date" value="${g?g.target_date:''}">
+  <label>创建时体重 (kg)</label><input class="f" id="g-sw" type="number" step="0.1" inputmode="decimal" value="${g?g.start_weight_kg:(w??'')}">
+  <label>创建日期</label><input class="f" id="g-cd" type="date" value="${g?g.created_date:ymd(new Date())}">
+  <div class="row" style="margin-top:12px;border-top:0"><div class="n">启用此目标<small>启用后每日预算按此目标计算</small></div>
+  <label class="sw"><input type="checkbox" id="g-en" ${g&&g.enabled?'checked':''}><i></i></label></div></div>`;
+  $('#dlg-ok').textContent='保存';$('#dlg-ok').className='btn p';
+  $('#dlg-ok').onclick=saveGoal;
+  $('#modal').classList.add('on')}
+async function saveGoal(){
+  const g=i=>$('#g-'+i).value;
+  if(!g('tw')||!g('td')||!g('sw')||!g('cd'))return alert('请填完整');
+  const body={target_weight_kg:+g('tw'),target_date:g('td'),start_weight_kg:+g('sw'),created_date:g('cd'),enabled:$('#g-en').checked};
+  const ok=$('#dlg-ok');ok.disabled=true;
+  try{
+    if(goalEdit)await api('goals/'+goalEdit.id,{method:'PUT',body});
+    else await api('goals',{method:'POST',body});
+    closeDlg();goals=await api('goals');render();
+  }catch(e){alert('保存失败：'+e.message)}finally{ok.disabled=false}}
+async function toggleGoal(id,on){
+  try{
+    if(on)await api('goals/'+id+'/enable',{method:'POST'});
+    else await api('goals/'+id,{method:'PUT',body:{...goals.find(x=>x.id===id),enabled:false}});
+    goals=await api('goals');render();
+  }catch(e){alert('操作失败：'+e.message);render()}}
+function delGoal(id){
+  const m=$('#modal'),ok=$('#dlg-ok');
+  $('#dlg-title').textContent='删除这个目标？';$('#dlg-body').textContent='删除后将无法恢复，确定要继续吗？';
+  ok.textContent='删除';ok.className='btn d';
+  m.classList.add('on');
+  ok.onclick=async()=>{ok.disabled=true;try{await api('goals/'+id,{method:'DELETE'});closeDlg();goals=await api('goals');render()}catch(e){alert('删除失败：'+e.message)}finally{ok.disabled=false}}}
 api('profile').then(p=>{profile=p;if(!p.height_cm)view='set';render()}).catch(e=>{$('#main').innerHTML=`<div class="card err">无法连接后端：${esc(e.message)}</div>`});
 </script></body></html>
