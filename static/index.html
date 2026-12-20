@@ -86,9 +86,9 @@ nav button.on{color:var(--ac)}
 .cal i{visibility:hidden}
 label{display:block;margin:14px 0 4px;color:var(--sub);font-size:13px}
 .f{width:100%;padding:12px;border:1px solid var(--bd);border-radius:12px;background:var(--bg);color:var(--tx);font:inherit;font-size:16px}
-input[type=date].f{-webkit-appearance:none;appearance:none;min-width:0;display:block;line-height:normal}
+input[type=date].f,input[type=month].f{-webkit-appearance:none;appearance:none;min-width:0;display:block;line-height:normal}
 input[type=date].f::-webkit-date-and-time-value{text-align:left}
-input[type=date].f::-webkit-calendar-picker-indicator{margin-left:auto;opacity:.6}
+input[type=date].f::-webkit-calendar-picker-indicator,input[type=month].f::-webkit-calendar-picker-indicator{margin-left:auto;opacity:.6}
 .err{color:var(--rd)}
 .seg{display:flex;background:var(--card);border-radius:14px;padding:3px;box-shadow:var(--sh);margin-bottom:12px;overflow-x:auto;scrollbar-width:none}
 .seg::-webkit-scrollbar{display:none}
@@ -151,7 +151,7 @@ function sleepTxt(s){
   }
   return h||'—'}
 const MI={'早餐':'🌅','午餐':'🍱','晚餐':'🌙','加餐':'🍎'};
-let token=localStorage.t||'',date=ymd(new Date()),view='day',imgs=[],chat={},profile={},calMonth=date.slice(0,7),calMode='c',wMode='d';
+let token=localStorage.t||'',date=ymd(new Date()),view='day',imgs=[],chat={},profile={},calMonth=date.slice(0,7),metric=null,gMode='d',rangeStart=date.slice(0,7),rangeEnd=date.slice(0,7);
 const cache={};  // GET 请求缓存：key -> 数据，用于切换标签时秒开
 async function api(p,o={}){
   const method=o.method||'GET',key=method==='GET'?p:null;
@@ -167,22 +167,32 @@ async function api(p,o={}){
   else Object.keys(cache).forEach(k=>delete cache[k]);
   return data}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function go(v){view=v;render()}
+function go(v){view=v;metric=null;render()}
 function shift(n){
-  if(view==='cal'){const[y,m]=calMonth.split('-').map(Number);calMonth=ymd(new Date(y,m-1+n,1)).slice(0,7)}
-  else{const d=new Date(date+'T00:00');d.setDate(d.getDate()+n);date=ymd(d)}
+  if(view==='cal'){
+    if(metric){if(n<0)metric=null;render();return}
+    const[y,m]=calMonth.split('-').map(Number);calMonth=ymd(new Date(y,m-1+n,1)).slice(0,7);
+  }else{const d=new Date(date+'T00:00');d.setDate(d.getDate()+n);date=ymd(d)}
   render()}
 async function render(){
   try{
     ['day','cal','set'].forEach(v=>$('#n-'+v).classList.toggle('on',v===view));
     $('#bar').style.display=view==='day'?'flex':'none';
-    $('#prev').style.visibility=$('#next').style.visibility=view==='set'?'hidden':'visible';
     if(view==='day'){
+      $('#prev').style.visibility=$('#next').style.visibility='visible';
       const dd=new Date(date+'T00:00');
       $('#title').innerHTML=`${dd.toLocaleDateString('zh-CN',{month:'long',day:'numeric'})}<small>${dd.toLocaleDateString('zh-CN',{weekday:'long'})}${date===ymd(new Date())?' · 今天':''}</small>`;
       await renderDay();$('#main').scrollTop=0}
-    else if(view==='cal'){const[y,m]=calMonth.split('-');$('#title').innerHTML=`${y}年${+m}月`;await renderCal()}
-    else{$('#title').innerHTML='我的目标';await renderSet()}
+    else if(view==='cal'){
+      if(metric){
+        $('#prev').style.visibility='visible';$('#next').style.visibility='hidden';
+        $('#title').innerHTML=metricLabel(metric);
+        await renderMetric();}
+      else{
+        $('#prev').style.visibility=$('#next').style.visibility='visible';
+        const[y,m]=calMonth.split('-');$('#title').innerHTML=`${y}年${+m}月`;
+        await renderCal();}}
+    else{$('#prev').style.visibility=$('#next').style.visibility='hidden';$('#title').innerHTML='我的目标';await renderSet()}
   }catch(e){$('#main').innerHTML=`<div class="card err">出错了：${esc(e.message)}</div>`}}
 async function renderDay(){
   const key='day?date='+date;
@@ -278,60 +288,81 @@ async function send(){
     const p=await api('parse',{method:'POST',body:{text,images,date,today:ymd(now),now:now.toTimeString().slice(0,5),history}});
     L.pop();L.push({p})}catch(e){L.pop();L.push({err:'出错：'+e.message})}
   $('#send').disabled=false;drawChat()}
-function chart(data,y,m,mode){
-  const n=new Date(y,m,0).getDate(),key={w:'weight',i:'intake',b:'burn',s:'sleep'}[mode],pts=[];
-  for(let i=1;i<=n;i++){const k=`${calMonth}-${String(i).padStart(2,'0')}`,v=data[k]&&data[k][key];if(v)pts.push({i,v,k})}
-  if(!pts.length)return `<div class="card empty" style="text-align:center">本月还没有数据</div>`;
-  const W=340,H=220,L=40,R=10,T=18,B=24,vs=pts.map(p=>p.v),last=vs[vs.length-1],col=mode==='b'?'var(--or)':mode==='s'?'#3b82f6':'var(--ac)';
+const METRIC_LABEL={w:'体重',i:'摄入',b:'运动',s:'睡眠'};
+const METRIC_ICON={w:'⚖️',i:'🍱',b:'🏃',s:'😴'};
+function metricLabel(k){return METRIC_LABEL[k]}
+function openMetric(k){metric=k;rangeStart=rangeEnd=calMonth;gMode='d';render()}
+function metricList(){
+  const items=['w','i','b','s'].map(k=>`<div class="row" style="cursor:pointer" onclick="openMetric('${k}')"><div class="n">${METRIC_ICON[k]} ${METRIC_LABEL[k]}</div><div class="k" style="color:var(--sub);font-size:16px">›</div></div>`).join('');
+  return `<div class="card"><div class="sec">趋势</div>${items}</div>`}
+function rangeBounds(){
+  const[a,b]=[rangeStart,rangeEnd].sort();
+  const s=a+'-01';
+  const[ey,em]=b.split('-').map(Number);
+  const e=b+'-'+String(new Date(ey,em,0).getDate()).padStart(2,'0');
+  return[s,e]}
+function rangeDates(s,e){
+  const out=[],d=new Date(s+'T00:00'),end=new Date(e+'T00:00');
+  while(d<=end){out.push(ymd(d));d.setDate(d.getDate()+1)}
+  return out}
+function metricVal(d,k){
+  if(!d)return null;
+  return k==='w'?d.weight:k==='i'?d.intake:k==='b'?d.burn:d.sleep}
+async function renderMetric(){
+  const[s,e]=rangeBounds();
+  const data=await api('range?start='+s+'&end='+e);
+  $('#main').innerHTML=metricControls()+metricChartCard(metric,metricPts(data,s,e))}
+function metricPts(data,s,e){
+  if(gMode==='w'){
+    const d0=new Date(s+'T00:00'),d1=new Date(e+'T00:00');
+    const start=new Date(d0);start.setDate(start.getDate()-((start.getDay()+6)%7));
+    const end=new Date(d1);end.setDate(end.getDate()+6-((end.getDay()+6)%7));
+    const pts=[];let d=new Date(start);
+    while(d<=end){
+      let sum=0,n=0;
+      for(let i=0;i<7;i++){const v=metricVal(data[ymd(d)],metric);if(v){sum+=v;n++}d.setDate(d.getDate()+1)}
+      const wk=new Date(d);wk.setDate(wk.getDate()-7);
+      if(n)pts.push({k:ymd(wk),v:sum/n});
+    }
+    return pts}
+  return rangeDates(s,e).map(k=>({k,v:metricVal(data[k],metric)})).filter(p=>p.v)}
+function metricControls(){
+  const seg=`<div class="seg sub">`+[['d','每日'],['w','每周']].map(([k,l])=>`<button class="${gMode===k?'on':''}" onclick="gMode='${k}';render()">${l}</button>`).join('')+`</div>`;
+  const range=`<div class="card"><div class="sec">自定义范围区间</div><div style="display:flex;gap:8px;align-items:center">
+    <input type="month" class="f" style="flex:1;min-width:0" value="${rangeStart}" onchange="rangeStart=this.value;render()">
+    <span style="color:var(--sub);white-space:nowrap">至</span>
+    <input type="month" class="f" style="flex:1;min-width:0" value="${rangeEnd}" onchange="rangeEnd=this.value;render()"></div></div>`;
+  return seg+range}
+function metricChartCard(m,pts){
+  if(!pts.length)return `<div class="card empty" style="text-align:center">该范围内还没有数据</div>`;
+  const W=340,H=220,L=40,R=10,T=18,B=28,vs=pts.map(p=>p.v),n=vs.length,last=vs[vs.length-1],col='var(--ac)';
+  const fmt=v=>m==='w'?v.toFixed(1):m==='s'?(v/60).toFixed(1):Math.round(v);
   let lo=Math.min(...vs),hi=Math.max(...vs);
-  if(mode==='w'){const pad=Math.max((hi-lo)*.3,.5);lo-=pad;hi+=pad}else{lo=0;hi*=1.15}
-  const X=i=>L+(i-.5)*(W-L-R)/n,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo)),fmt=v=>mode==='w'?v.toFixed(1):mode==='s'?(v/60).toFixed(1):Math.round(v);
+  if(m==='w'){const pad=Math.max((hi-lo)*.3,.5);lo-=pad;hi+=pad}else{lo=0;hi*=1.15}
+  const X=i=>n===1?L+(W-L-R)/2:L+(i-.5)*(W-L-R)/(n-1),Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
   let s=`<svg class="ch" viewBox="0 0 ${W} ${H}">`;
   for(let k=0;k<4;k++){const v=lo+(hi-lo)*k/3;s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--bd)"/><text x="${L-5}" y="${Y(v)+3}" text-anchor="end" font-size="10" fill="var(--sub)">${fmt(v)}</text>`}
-  [1,5,10,15,20,25,30].filter(d=>d<=n).forEach(d=>s+=`<text x="${X(d)}" y="${H-7}" text-anchor="middle" font-size="10" fill="var(--sub)">${d}</text>`);
-  const go_=p=>`onclick="date='${p.k}';go('day')"`;
-  if(mode==='w'){
-    s+=`<path d="${pts.map((p,k)=>(k?'L':'M')+X(p.i)+','+Y(p.v)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>`;
-    pts.forEach(p=>s+=`<circle cx="${X(p.i)}" cy="${Y(p.v)}" r="4.5" fill="var(--card)" stroke="${col}" stroke-width="2.5" ${go_(p)}/>`);
-    const q=pts[pts.length-1];s+=`<text x="${Math.min(X(q.i),W-R-12)}" y="${Y(q.v)-9}" text-anchor="middle" font-size="11" font-weight="600" fill="${col}">${fmt(q.v)}</text>`;
-  }else{
-    const bw=(W-L-R)/n*.62;
-    pts.forEach(p=>s+=`<rect x="${X(p.i)-bw/2}" y="${Y(p.v)}" width="${bw}" height="${H-B-Y(p.v)}" rx="3" fill="${col}" ${go_(p)}/>`);
-  }
-  const sum=vs.reduce((a,b)=>a+b,0),dlt=last-vs[0];
-  const info=mode==='w'?`最新 ${fmt(last)} kg · 本月 ${dlt>=0?'+':''}${dlt.toFixed(1)} kg`
-    :mode==='s'?`日均 ${(sum/vs.length/60).toFixed(1)} h · 共 ${pts.length} 天`
-    :`日均 ${Math.round(sum/vs.length)} · 共 ${Math.round(sum)} kcal`;
-  return `<div class="card"><div class="sec">${{w:'体重变化',i:'每日摄入',b:'每日运动消耗',s:'每日睡眠时长'}[mode]}<em>${info}</em></div>${s}</svg><div class="empty" style="text-align:center">点击数据点或柱子可跳到当天</div></div>`}
-function chartWeek(ws){
-  if(!ws.length)return `<div class="card empty" style="text-align:center">本月还没有体重数据</div>`;
-  const W=340,H=220,L=40,R=10,T=18,B=24,n=ws.length,vs=ws.map(w=>w.avg),last=vs[vs.length-1],col='var(--ac)';
-  let lo=Math.min(...vs),hi=Math.max(...vs);const pad=Math.max((hi-lo)*.3,.5);lo-=pad;hi+=pad;
-  const X=i=>L+(i-.5)*(W-L-R)/n,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo)),fmt=v=>v.toFixed(1);
-  let s=`<svg class="ch" viewBox="0 0 ${W} ${H}">`;
-  for(let k=0;k<4;k++){const v=lo+(hi-lo)*k/3;s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--bd)"/><text x="${L-5}" y="${Y(v)+3}" text-anchor="end" font-size="10" fill="var(--sub)">${fmt(v)}</text>`}
-  ws.forEach((w,i)=>{const md=w.start.slice(5).replace('-','/');s+=`<text x="${X(i+1)}" y="${H-7}" text-anchor="middle" font-size="10" fill="var(--sub)">${md}</text>`});
-  s+=`<path d="${ws.map((w,k)=>(k?'L':'M')+X(k+1)+','+Y(w.avg)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>`;
-  ws.forEach((w,i)=>s+=`<circle cx="${X(i+1)}" cy="${Y(w.avg)}" r="4.5" fill="var(--card)" stroke="${col}" stroke-width="2.5" onclick="date='${w.start}';go('day')"/>`);
-  const q=ws[ws.length-1];s+=`<text x="${Math.min(X(n),W-R-12)}" y="${Y(q.avg)-9}" text-anchor="middle" font-size="11" font-weight="600" fill="${col}">${fmt(q.avg)}</text>`;
-  const dlt=last-vs[0];
-  const info=`最新周均 ${fmt(last)} kg · 本月 ${dlt>=0?'+':''}${dlt.toFixed(1)} kg`;
-  return `<div class="card"><div class="sec">每周平均体重<em>${info}</em></div>${s}</svg><div class="empty" style="text-align:center">每周一至周日取平均，点击数据点可跳到该周周一</div></div>`}
+  const step=Math.max(1,Math.ceil(n/6));
+  pts.forEach((p,i)=>{if(i%step===0)s+=`<text x="${X(i+1)}" y="${H-9}" text-anchor="middle" font-size="10" fill="var(--sub)">${p.k.slice(5).replace('-','/')}</text>`});
+  s+=`<path d="${pts.map((p,i)=>(i?'L':'M')+X(i+1)+','+Y(p.v)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>`;
+  const r=n>60?2:3.5;
+  pts.forEach((p,i)=>s+=`<circle cx="${X(i+1)}" cy="${Y(p.v)}" r="${r}" fill="var(--card)" stroke="${col}" stroke-width="2" onclick="date='${p.k}';go('day')"/>`);
+  const q=pts[pts.length-1];
+  s+=`<text x="${Math.min(X(n),W-R-12)}" y="${Y(q.v)-9}" text-anchor="middle" font-size="11" font-weight="600" fill="${col}">${fmt(q.v)}</text>`;
+  const sum=vs.reduce((a,b)=>a+b,0),avg=sum/n,dlt=last-vs[0];
+  let info;
+  if(m==='w')info=gMode==='w'?`最新周均 ${fmt(last)} kg`:`最新 ${fmt(last)} kg · ${dlt>=0?'+':''}${dlt.toFixed(1)} kg`;
+  else if(m==='s')info=gMode==='w'?`周均 ${fmt(avg)} h`:`日均 ${fmt(avg)} h · 共 ${n} 天`;
+  else info=gMode==='w'?`周均 ${Math.round(avg)} kcal`:`日均 ${Math.round(avg)} · 共 ${Math.round(sum)} kcal`;
+  return `<div class="card"><div class="sec">${METRIC_LABEL[m]}<em>${info}</em></div>${s}</svg><div class="empty" style="text-align:center">点击数据点可跳到当天</div></div>`}
 async function renderCal(){
   const key='month?month='+calMonth;
   if(cache[key])drawCal(cache[key]);  // 有缓存先秒开
   const data=await api(key);drawCal(data)}
 function drawCal(data){
   const[y,m]=calMonth.split('-').map(Number);
-  const seg=`<div class="seg">`+[['c','日历'],['w','体重'],['i','摄入'],['b','运动'],['s','睡眠']].map(([k,l])=>`<button class="${calMode===k?'on':''}" onclick="calMode='${k}';render()">${l}</button>`).join('')+`</div>`;
-  if(calMode==='w'){
-    const sub=`<div class="seg sub">`+[['d','每日'],['w','每周']].map(([k,l])=>`<button class="${wMode===k?'on':''}" onclick="wMode='${k}';render()">${l}</button>`).join('')+`</div>`;
-    if(wMode==='w'){$('#main').innerHTML=seg+sub+`<div class="card empty" style="text-align:center">加载中…</div>`;
-      api('weeks?month='+calMonth).then(w=>{$('#main').innerHTML=seg+sub+chartWeek(w)}).catch(e=>{$('#main').innerHTML=seg+sub+`<div class="card err">出错了：${esc(e.message)}</div>`});return}
-    $('#main').innerHTML=seg+sub+chart(data,y,m,calMode);return}
-  if(calMode!=='c'){$('#main').innerHTML=seg+chart(data,y,m,calMode);return}
   const first=(new Date(y,m-1,1).getDay()+6)%7,n=new Date(y,m,0).getDate(),td=ymd(new Date());
-  let h=seg+'<div class="cal">'+[...'一二三四五六日'].map(x=>`<div class="wd">${x}</div>`).join('')+'<i></i>'.repeat(first);
+  let h='<div class="cal">'+[...'一二三四五六日'].map(x=>`<div class="wd">${x}</div>`).join('')+'<i></i>'.repeat(first);
   let total=0,days=0;
   for(let i=1;i<=n;i++){const k=`${calMonth}-${String(i).padStart(2,'0')}`,v=data[k];
     let net='';
@@ -340,6 +371,7 @@ function drawCal(data){
   h+='</div>';
   if(days){const kg=Math.abs(total)/7700;
     h+=`<div class="sec" style="margin-top:12px"><em style="margin-left:auto">本月累计${total<=0?'热量缺口':'热量增量'} ${total>0?'+':''}${total} kcal · 约${total<=0?'减重':'增重'} ${kg.toFixed(2)} kg</em></div>`}
+  h+=metricList();
   $('#main').innerHTML=h}
 async function renderSet(){
   if(cache.profile)drawSet(cache.profile);  // 有缓存先秒开

@@ -202,15 +202,15 @@ def row_sleep_minutes(s):
     return sleep_minutes(s["sleep_time"], s["wake_time"]) + sleep_minutes(s["nap_sleep_time"], s["nap_wake_time"])
 
 
-@app.get("/api/month")
-def month(month: str):  # YYYY-MM
-    like = month + "%"
+def _day_map(start: str, end: str):
+    """返回 [start,end] 区间内每日的摄入/运动/体重/睡眠聚合，供日历与跨月图表共用"""
     with closing(db()) as c:
         rows = c.execute("""SELECT date, SUM(i) i, SUM(b) b FROM (
-            SELECT date, kcal i, 0 b FROM meals WHERE date LIKE ? UNION ALL
-            SELECT date, 0, kcal FROM workouts WHERE date LIKE ?) GROUP BY date""", (like, like)).fetchall()
-        ws = c.execute("SELECT date, kg FROM weights WHERE date LIKE ? ORDER BY id", (like,)).fetchall()
-        ss = c.execute("SELECT date, sleep_time, wake_time, nap_sleep_time, nap_wake_time FROM sleeps WHERE date LIKE ? ORDER BY id", (like,)).fetchall()
+            SELECT date, kcal i, 0 b FROM meals WHERE date>=? AND date<=? UNION ALL
+            SELECT date, 0, kcal FROM workouts WHERE date>=? AND date<=?) GROUP BY date""",
+            (start, end, start, end)).fetchall()
+        ws = c.execute("SELECT date, kg FROM weights WHERE date>=? AND date<=? ORDER BY id", (start, end)).fetchall()
+        ss = c.execute("SELECT date, sleep_time, wake_time, nap_sleep_time, nap_wake_time FROM sleeps WHERE date>=? AND date<=? ORDER BY id", (start, end)).fetchall()
     out = {r["date"]: {"intake": round(r["i"] or 0), "burn": round(r["b"] or 0), "weight": None, "sleep": None} for r in rows}
     for w in ws:  # 同一天多次称重取最后一次
         out.setdefault(w["date"], {"intake": 0, "burn": 0, "weight": None, "sleep": None})["weight"] = w["kg"]
@@ -227,29 +227,23 @@ def month(month: str):  # YYYY-MM
     return out
 
 
-@app.get("/api/weeks")
-def weeks(month: str):  # YYYY-MM，返回该月覆盖到的各周（周一至周日）平均体重
+def _month_bounds(month: str):
+    """返回某月（YYYY-MM）的首末日期"""
     y, m = int(month[:4]), int(month[5:7])
     first = dt.date(y, m, 1)
-    last = dt.date(y, m, 1) + dt.timedelta(days=31)
-    last = last.replace(day=1) - dt.timedelta(days=1)
-    start = first - dt.timedelta(days=first.weekday())  # 回退到周一
-    end = last + dt.timedelta(days=6 - last.weekday())  # 前进到周日
-    with closing(db()) as c:
-        rows = c.execute("SELECT date, kg FROM weights WHERE date>=? AND date<=? ORDER BY date, id",
-                         (start.isoformat(), end.isoformat())).fetchall()
-    by_day = {}  # 同一天多次称重取最后一次
-    for r in rows:
-        by_day[r["date"]] = r["kg"]
-    out = []
-    d = start
-    while d <= end:
-        vals = [by_day[k] for k in ((d + dt.timedelta(days=i)).isoformat() for i in range(7)) if k in by_day]
-        if vals:
-            out.append({"start": d.isoformat(), "end": (d + dt.timedelta(days=6)).isoformat(),
-                        "avg": round(sum(vals) / len(vals), 2), "days": len(vals)})
-        d += dt.timedelta(days=7)
-    return out
+    last = (first + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+    return first.isoformat(), last.isoformat()
+
+
+@app.get("/api/month")
+def month(month: str):  # YYYY-MM
+    start, end = _month_bounds(month)
+    return _day_map(start, end)
+
+
+@app.get("/api/range")
+def range_data(start: str, end: str):  # YYYY-MM-DD，跨月区间
+    return _day_map(start, end)
 
 
 @app.delete("/api/{kind}/{id}")
@@ -359,6 +353,17 @@ def parse(b: ParseIn):
 
 class SummaryIn(BaseModel):
     date: str
+
+
+def day_meals_text(date: str) -> str:
+    """把某天的饮食记录拼成一行文本，供综合建议使用"""
+    with closing(db()) as c:
+        rows = c.execute("SELECT time,meal_type,name,amount,kcal FROM meals WHERE date=? ORDER BY time,id",
+                         (date,)).fetchall()
+    if not rows:
+        return "（无记录）"
+    return "；".join(f'{r["meal_type"]} {r["name"]} {r["amount"] or ""} {round(r["kcal"] or 0)}kcal'.replace("  ", " ").strip()
+                    for r in rows)
 
 
 SUMMARY_SYSTEM = """你是减脂顾问。根据用户当天的饮食记录与营养素摄入，给出综合结论，只输出一个JSON对象，不要任何其他文字：
