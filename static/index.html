@@ -203,6 +203,18 @@ header h1 .today{color:var(--ac);font-weight:600}
 .frow .ga button.d{color:var(--rd)}
 .fgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .fgrid label{margin:10px 0 4px}
+/* 饮食行的常吃食物星标 */
+.fav{border:0;background:none;color:var(--sub);font-size:17px;padding:2px 6px 2px 2px;cursor:pointer;line-height:1;font-weight:400}
+.fav.on{color:#f59e0b}
+/* 添加常吃食物页：卡片里可编辑名称、份量 */
+.fintro{font-size:12px;color:var(--sub);line-height:1.6}
+.frm .row .n{flex:1}
+.frm .mac-edit{gap:3px}.frm .mac-edit span{white-space:nowrap}.frm .mac-edit input{width:36px}
+.bot input.fnm,.bot input.fam{display:block;width:100%;text-align:left;font-size:15px;padding:4px 8px}
+.bot input.fam{font-size:12px;font-weight:400;margin-top:4px}
+.k.fk{display:flex;flex-direction:column;align-items:flex-end;align-self:flex-start;gap:2px}
+.k.fk small{font-size:11px;font-weight:400;color:var(--sub)}
+.k.fk .x{font-size:12px;font-weight:400}
 /* 轻提示 */
 #toast{position:fixed;left:50%;bottom:calc(132px + env(safe-area-inset-bottom));z-index:200;transform:translate(-50%,16px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;
   display:flex;align-items:center;gap:12px;max-width:calc(100% - 40px);padding:10px 16px;border-radius:14px;background:#1f2925;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
@@ -342,14 +354,17 @@ function openDlg({title,body='',ok='确定',okCls='btn p',onOk=null,icon=false})
 function closeDlg(){$('#modal').classList.remove('on')}
 function go(v){view=v;render()}
 function shift(n){
+  if(view==='food')return go('set');
   if(view==='cal'){const[y,m]=calMonth.split('-').map(Number);calMonth=ymd(new Date(y,m-1+n,1)).slice(0,7)}
   else{const d=new Date(date+'T00:00');d.setDate(d.getDate()+n);date=ymd(d)}
   render()}
 async function render(){
   try{
-    ['day','cal','trend','set'].forEach(v=>$('#n-'+v).classList.toggle('on',v===view));
-    $('#bar').style.display=view==='day'?'flex':'none';
-    $('#prev').style.visibility=$('#next').style.visibility=(view==='set'||view==='trend')?'hidden':'visible';
+    ['day','cal','trend','set'].forEach(v=>$('#n-'+v).classList.toggle('on',v===(view==='food'?'set':view)));
+    $('#bar').style.display=view==='day'||view==='food'?'flex':'none';
+    $('#txt').placeholder=view==='food'?'描述或拍下要常吃的食物…':'说说你吃了什么、练了什么…';
+    $('#prev').style.visibility=(view==='set'||view==='trend')?'hidden':'visible';  // 添加常吃食物页：‹ 为返回
+    $('#next').style.visibility=(view==='set'||view==='trend'||view==='food')?'hidden':'visible';
     $('#exp').style.display=view==='trend'?'flex':'none';
     drawQuick();
     // 标题：不在今天/本月时显示“回到今天/本月”，点击标题即跳回
@@ -366,6 +381,7 @@ async function render(){
       if(calMonth!==td.slice(0,7)){tt.classList.add('jump');tt.onclick=()=>{calMonth=td.slice(0,7);render()}}
       await renderCal()}
     else if(view==='trend'){$('#title').innerHTML='趋势';await renderTrend()}
+    else if(view==='food'){$('#title').innerHTML='添加常吃食物';renderFood()}
     else{$('#title').innerHTML='我的';await renderSet()}
   }catch(e){$('#main').innerHTML=`<div class="card err">出错了：${esc(e.message)}</div>`}}
 async function renderDay(){
@@ -387,9 +403,11 @@ function drawDay(d){
   h+=`<div class="card ${fd('meal',!d.meals.length)}" data-k="meal"><div class="sec tap" onclick="fold(this)">饮食<em>${d.intake} kcal<span class="ar">▾</span></em></div><div class="body">`;
   h+=`<div id="mac"></div>`;
   if(!d.meals.length)h+=`<div class="empty">还没有记录</div>`;
+  const favs=new Set(foods.map(foodKey));
   for(const t of MT){
     const L=d.meals.filter(m=>m.meal_type===t);if(!L.length)continue;
-    h+=`<div class="grp">${MI[t]} ${t} · ${Math.round(L.reduce((a,m)=>a+m.kcal,0))} kcal</div>`+L.map(m=>`<div class="row"><div class="n tap" onclick="editMeal(${m.id})">${esc(m.name)}<span class="ed">✎</span><small>${esc(m.time)} ${esc(m.amount)}</small></div><div class="k">${Math.round(m.kcal)}<button class="x" aria-label="删除" onclick="del('meals',${m.id})">✕</button></div></div>`).join('')}
+    h+=`<div class="grp">${MI[t]} ${t} · ${Math.round(L.reduce((a,m)=>a+m.kcal,0))} kcal</div>`+L.map(m=>{const on=favs.has(foodKey(m));
+      return `<div class="row"><div class="n tap" onclick="editMeal(${m.id})">${esc(m.name)}<span class="ed">✎</span><small>${esc(m.time)} ${esc(m.amount)}</small></div><div class="k"><button class="fav ${on?'on':''}" data-id="${m.id}" title="${on?'已是常吃食物，点击移出':'加入常吃食物'}" onclick="toggleFav(${m.id})">${on?'★':'☆'}</button>${Math.round(m.kcal)}<button class="x" aria-label="删除" onclick="del('meals',${m.id})">✕</button></div></div>`}).join('')}
   h+=`</div></div><div class="card ${fd('work',!d.workouts.length)}" data-k="work"><div class="sec tap" onclick="fold(this)">运动<em>${d.burn} kcal<span class="ar">▾</span></em></div><div class="body">`;
   h+=d.workouts.map(w=>`<div class="row"><div class="n">${esc(w.name)}<small>${esc(w.detail)}</small></div><div class="k w">-${Math.round(w.kcal)}<button class="x" aria-label="删除" onclick="del('workouts',${w.id})">✕</button></div></div>`).join('')||`<div class="empty">还没有记录</div>`;
   h+=`</div></div><div class="card"><div class="sec">综合建议</div><div id="sadv"></div><button class="btn adv" onclick="summary()">📊 生成综合建议</button></div><div id="chat"></div>`;
@@ -430,23 +448,44 @@ async function undoDel(k,row){
     else await api('commit',{method:'POST',body:{date:row.date,[k]:[row]}});
     await render();toast('已恢复');
   }catch(e){toast('恢复失败：'+e.message,{type:'err'})}}
-// 点开已保存的饮食：修改餐次，或加入常吃食物
+// 点开已保存的饮食：修改餐次
 function editMeal(id){
   const m=(dayData&&dayData.meals||[]).find(x=>x.id===id);if(!m)return;
   const mac=m.carb!=null||m.protein!=null||m.fat!=null?` · 碳水 ${Math.round(m.carb||0)}g 蛋白 ${Math.round(m.protein||0)}g 脂肪 ${Math.round(m.fat||0)}g`:'';
   openDlg({title:m.name,ok:'保存',body:`<div style="text-align:left">
     <div style="color:var(--sub)">${esc(m.amount||'')} ${Math.round(m.kcal)} kcal${mac}</div>
-    <label>餐次</label><div class="chk">${MT.map(t=>`<label><input type="radio" name="mt" value="${t}" ${t===m.meal_type?'checked':''}>${MI[t]} ${t}</label>`).join('')}</div>
-    <button class="btn adv" onclick="favMeal(${id})">☆ 加入常吃食物</button></div>`,
+    <label>餐次</label><div class="chk">${MT.map(t=>`<label><input type="radio" name="mt" value="${t}" ${t===m.meal_type?'checked':''}>${MI[t]} ${t}</label>`).join('')}</div></div>`,
     onOk:async()=>{
       const v=document.querySelector('#dlg-body input[name=mt]:checked').value;
       if(v!==m.meal_type)await api('meals/'+id,{method:'PUT',body:{meal_type:v}});
       closeDlg();await render();if(v!==m.meal_type)toast('已改为'+v)}})}
-async function favMeal(id){
-  const m=(dayData&&dayData.meals||[]).find(x=>x.id===id);if(!m)return;
-  try{await api('foods',{method:'POST',body:{name:m.name,amount:m.amount||'',kcal:m.kcal||0,carb:m.carb,protein:m.protein,fat:m.fat}});
-    foods=await api('foods');drawQuick();toast('已加入常吃食物')}
-  catch(e){toast('添加失败：'+e.message,{type:'err'})}}
+// 常吃食物判重与后端一致：名称 + 份量
+const foodKey=x=>String(x.name||'').trim()+'|'+String(x.amount||'').trim();
+// 饮食行右侧的星标：未收藏则加入常吃食物，已收藏则移出（可撤销）
+let favBusy=false;
+async function toggleFav(id){
+  const m=(dayData&&dayData.meals||[]).find(x=>x.id===id);if(!m||favBusy)return;
+  const f=foods.find(x=>foodKey(x)===foodKey(m));
+  favBusy=true;
+  try{
+    if(f){
+      const r=await api('foods/'+f.id,{method:'DELETE'});
+      await reloadFoods();
+      toast('已移出常吃食物',{action:'撤销',onAction:()=>addFood(r.row,'已恢复')});
+    }else await addFood({name:m.name,amount:m.amount||'',kcal:m.kcal||0,carb:m.carb,protein:m.protein,fat:m.fat},'已加入常吃食物');
+  }catch(e){toast('操作失败：'+e.message,{type:'err'})}
+  favBusy=false}
+async function addFood(body,msg){
+  if(!body)return;
+  try{await api('foods',{method:'POST',body});await reloadFoods();toast(msg)}
+  catch(e){toast('操作失败：'+e.message,{type:'err'})}}
+async function reloadFoods(){foods=await api('foods');drawQuick();paintFavs()}
+// 只更新星标，不重绘整页，避免滚动位置跳动
+function paintFavs(){
+  const favs=new Set(foods.map(foodKey)),ms=dayData&&dayData.meals||[];
+  document.querySelectorAll('#main .fav[data-id]').forEach(b=>{
+    const m=ms.find(x=>x.id===+b.dataset.id);if(!m)return;const on=favs.has(foodKey(m));
+    b.classList.toggle('on',on);b.textContent=on?'★':'☆';b.title=on?'已是常吃食物，点击移出':'加入常吃食物'})}
 function drawChat(){
   const el=$('#chat');if(!el)return;const L=chat[date]||[];
   if(!L.length){el.innerHTML='';return}
@@ -500,6 +539,7 @@ $('#file').onchange=async e=>{for(const f of e.target.files)imgs.push(await shri
 $('#cam').onchange=async e=>{for(const f of e.target.files)imgs.push(await shrink(f));e.target.value='';badge()};
 $('#txt').oninput=e=>{e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'};
 async function send(){
+  if(view==='food')return sendFood();
   const text=$('#txt').value.trim();if(!text&&!imgs.length)return;
   const L=chat[date]=chat[date]||[];
   const history=L.flatMap(m=>{
@@ -515,6 +555,65 @@ async function send(){
     p.meals.forEach(x=>{if(!MI[x.meal_type])x.meal_type=guessMeal(x.time)});  // 餐次不在四类内时按时间推断，保证下拉框与保存值一致
     L.pop();L.push({p})}catch(e){L.pop();L.push({err:'出错：'+e.message})}
   $('#send').disabled=false;drawChat()}
+// ---------- 添加常吃食物：和记录页一样用文字/拍照描述，模型估算后确认保存 ----------
+let foodChat=[];  // 仅内存：{me,n} 用户消息 | {err,load} 处理中/出错 | {reply,items,done,busy} 待确认卡片
+const FTXT=['name','amount'];  // 文本字段，其余为数值
+function renderFood(){
+  $('#main').innerHTML=`<div class="card"><div class="sec">🍴 添加常吃食物</div>
+    <div class="fintro">像记录页一样，用文字描述或拍一张食物/营养成分表，例如「无糖酸奶 200g」「公司楼下的鸡胸肉沙拉」。确认后存为常吃食物，以后在记录页一键添加。份量写清楚，估算会更准。</div>
+    <button class="btn adv" onclick="foodManual()">✍️ 手动填写</button></div><div id="fchat"></div>`;
+  drawFoodChat()}
+function drawFoodChat(){
+  const el=$('#fchat');if(!el)return;
+  el.innerHTML=foodChat.map((m,i)=>{
+    if(m.me!==undefined)return `<div class="me">${esc(m.me)}${m.n?` 📷×${m.n}`:''}</div>`;
+    if(m.err)return `<div class="card bot ${m.load?'':'err'}">${esc(m.err)}</div>`;
+    const dis=m.done||m.busy?'disabled':'',on=(j,k)=>`${dis} oninput="foodSet(${i},${j},'${k}',this.value)"`;
+    const num=(j,x,k)=>`<input type="number" inputmode="numeric" value="${x[k]??''}" ${on(j,k)}>`;
+    let h=`<div class="card bot frm">${m.reply?`<div class="why">${esc(m.reply)}</div>`:''}`;
+    m.items.forEach((x,j)=>h+=`<div class="row"><div class="n">
+      <input class="fnm" value="${esc(x.name)}" placeholder="名称" ${on(j,'name')}>
+      <input class="fam" value="${esc(x.amount)}" placeholder="份量，如 150g / 1 碗" ${on(j,'amount')}>
+      <div class="mac-edit"><span>碳水</span>${num(j,x,'carb')}<span>蛋白</span>${num(j,x,'protein')}<span>脂肪</span>${num(j,x,'fat')}<em>g</em></div></div>
+      <div class="k fk"><input type="number" inputmode="numeric" placeholder="0" value="${x.kcal??''}" ${on(j,'kcal')}><small>kcal</small>${!dis&&m.items.length>1?`<button class="x" onclick="foodRm(${i},${j})">✕ 不要</button>`:''}</div></div>`);
+    if(m.items.length||m.done)
+      h+=m.done?`<div class="empty" style="margin-top:6px">${m.done===1?'✓ 已保存为常吃食物':'已取消'}</div>`
+      :m.busy?`<div class="btns"><button class="btn" disabled>取消</button><button class="btn p" disabled>保存中…</button></div>`
+      :`<div class="btns"><button class="btn" onclick="foodFin(${i},2)">取消</button><button class="btn p" onclick="foodFin(${i},1)">保存为常吃食物</button></div>`;
+    return h+'</div>'}).join('');
+  $('#main').scrollTop=1e9}
+function foodSet(i,j,k,v){const x=foodChat[i]&&foodChat[i].items[j];if(x)x[k]=FTXT.includes(k)?v:(String(v).trim()===''?null:+v)}
+function foodRm(i,j){const m=foodChat[i];if(!m||m.done||m.busy)return;m.items.splice(j,1);if(!m.items.length)m.done=2;drawFoodChat()}
+function foodManual(){foodChat.push({reply:'手动填写名称、份量和热量，营养素可留空',items:[{name:'',amount:'',kcal:null,carb:null,protein:null,fat:null}]});drawFoodChat()}
+async function foodFin(i,s){
+  const m=foodChat[i];if(!m||m.busy||m.done)return;
+  if(s===2){m.done=2;return drawFoodChat()}
+  const ok=v=>v!=null&&!isNaN(v);
+  if(m.items.some(x=>!String(x.name||'').trim()||!ok(x.kcal)))return toast('每个食物都要填名称和热量',{type:'err'});
+  m.busy=1;drawFoodChat();let saved=0;
+  try{
+    for(const x of m.items){
+      await api('foods',{method:'POST',body:{name:String(x.name).trim(),amount:String(x.amount||'').trim(),kcal:x.kcal,
+        carb:ok(x.carb)?x.carb:null,protein:ok(x.protein)?x.protein:null,fat:ok(x.fat)?x.fat:null}});
+      saved++}
+    m.done=1;toast(`已保存 ${saved} 个常吃食物`);
+  }catch(e){m.items.splice(0,saved);toast('保存失败：'+e.message,{type:'err'})}  // 已保存的不再重复提交
+  m.busy=0;drawFoodChat();
+  api('foods').then(fs=>{foods=fs;drawQuick()}).catch(()=>{})}
+async function sendFood(){
+  const text=$('#txt').value.trim();if(!text&&!imgs.length)return;
+  // 多轮上下文：支持“换成 200g”之类的追问
+  const history=foodChat.flatMap(m=>m.me!==undefined?[{role:'user',content:m.me||'（见图片）'}]:m.items?[{role:'assistant',content:m.reply||JSON.stringify(m.items)}]:[]);
+  foodChat.push({me:text,n:imgs.length});
+  const images=imgs;imgs=[];badge();$('#txt').value='';$('#txt').style.height='auto';
+  foodChat.push({err:images.length?'图像解析中…':'分析中…',load:1});drawFoodChat();$('#send').disabled=true;
+  try{const now=new Date(),today=ymd(now);
+    const ask='（这是在保存常吃食物，只需识别食物、份量并估算热量和三大营养素，不用记录运动、体重和作息）'+(text||'见图片');
+    const p=await api('parse',{method:'POST',body:{text:ask,images,date:today,today,now:now.toTimeString().slice(0,5),history},retry:1});
+    const items=(Array.isArray(p.meals)?p.meals:[]).map(x=>({name:x.name||'',amount:x.amount||'',kcal:x.kcal,carb:x.carb,protein:x.protein,fat:x.fat}));
+    foodChat.pop();foodChat.push({reply:p.reply||(items.length?'':'没有识别到食物，可以换种说法或手动填写'),items});
+  }catch(e){foodChat.pop();foodChat.push({err:'出错：'+e.message})}
+  $('#send').disabled=false;drawFoodChat()}
 async function renderCal(){
   const key='month?month='+calMonth;
   if(cache[key])drawCal(cache[key]);  // 有缓存先秒开
@@ -663,10 +762,10 @@ function drawSet(p,gs,fs){
       <div class="ga"><label class="sw" title="${expired?'已过期，修改目标日期后可启用':'启用'}"><input type="checkbox" ${g.enabled?'checked':''} ${expired?'disabled':''} onchange="toggleGoal(${g.id},this.checked)"><i></i></label><button onclick="openGoal(${g.id})">编辑</button><button class="d" onclick="delGoal(${g.id})">删除</button></div></div>`}
   h+=`<button class="gadd" onclick="openGoal()">＋ 新建目标</button></div>`;
   h+=`<div class="mcard"><div class="msec">${I.food}常吃食物<em style="font-style:normal;font-weight:400;font-size:12px;color:var(--sub);margin-left:auto">记录页输入框上方可一键添加</em></div>`;
-  if(!fs.length)h+=`<div class="empty">还没有常吃食物。可以在这里添加，或在记录页点开已保存的饮食选择「加入常吃食物」</div>`;
+  if(!fs.length)h+=`<div class="empty">还没有常吃食物。可以在这里用文字或拍照添加，或在记录页点饮食右侧的 ☆ 收藏</div>`;
   h+=fs.map(f=>`<div class="frow"><div class="n">${esc(f.name)}<small>${esc(f.amount||'')}${f.amount?' · ':''}${Math.round(f.kcal)} kcal${macTxt(f)?' · '+macTxt(f):''}</small></div>
     <div class="ga"><button onclick="openFood(${f.id})">编辑</button><button class="d" onclick="del('foods',${f.id})">删除</button></div></div>`).join('');
-  h+=`<button class="gadd" onclick="openFood()">＋ 添加常吃食物</button></div>`;
+  h+=`<button class="gadd" onclick="go('food')">＋ 添加常吃食物（文字 / 拍照）</button></div>`;
   h+=`<div class="mcard"><div class="msec">${I.lock}账号</div><div class="btns"><button class="btn" onclick="openPw()">修改密码</button><button class="btn" onclick="doLogout()">退出登录</button></div></div>`;
   $('#main').innerHTML=h}
 function openProfile(){
@@ -695,20 +794,21 @@ async function savePw(){
   if(n!==n2)throw new Error('两次输入的新密码不一致');
   await api('password',{method:'POST',body:{old_password:o,new_password:n}});
   closeDlg();toast('密码已修改，其他设备需重新登录')}
+// 编辑已有常吃食物（新增走对话式的 food 页）
 function openFood(id){
-  const f=id?foods.find(x=>x.id===id):null;
-  const num=(k,l)=>`<div><label>${l}</label><input class="f" id="fd-${k}" type="number" inputmode="numeric" value="${f&&f[k]!=null?Math.round(f[k]):''}"></div>`;
-  openDlg({title:f?'编辑常吃食物':'添加常吃食物',ok:'保存',body:`<div style="text-align:left">
-    <label style="margin-top:0">名称</label><input class="f" id="fd-name" value="${esc(f?f.name:'')}" placeholder="如：鸡胸肉">
-    <label>份量</label><input class="f" id="fd-amount" value="${esc(f?f.amount||'':'')}" placeholder="如：150g">
-    <label>热量 (kcal)</label><input class="f" id="fd-kcal" type="number" inputmode="numeric" value="${f?Math.round(f.kcal):''}">
+  const f=foods.find(x=>x.id===id);if(!f)return;
+  const num=(k,l)=>`<div><label>${l}</label><input class="f" id="fd-${k}" type="number" inputmode="numeric" value="${f[k]!=null?Math.round(f[k]):''}"></div>`;
+  openDlg({title:'编辑常吃食物',ok:'保存',body:`<div style="text-align:left">
+    <label style="margin-top:0">名称</label><input class="f" id="fd-name" value="${esc(f.name)}" placeholder="如：鸡胸肉">
+    <label>份量</label><input class="f" id="fd-amount" value="${esc(f.amount||'')}" placeholder="如：150g">
+    <label>热量 (kcal)</label><input class="f" id="fd-kcal" type="number" inputmode="numeric" value="${Math.round(f.kcal)}">
     <div class="fgrid">${num('carb','碳水 g')}${num('protein','蛋白 g')}${num('fat','脂肪 g')}</div></div>`,
     onOk:async()=>{
       const v=k=>$('#fd-'+k).value.trim(),n=k=>v(k)===''?null:+v(k);
       if(!v('name'))throw new Error('请填写名称');
       if(v('kcal')==='')throw new Error('请填写热量');
       const body={name:v('name'),amount:v('amount'),kcal:+v('kcal'),carb:n('carb'),protein:n('protein'),fat:n('fat')};
-      if(f)await api('foods/'+f.id,{method:'PUT',body});else await api('foods',{method:'POST',body});
+      await api('foods/'+f.id,{method:'PUT',body});
       closeDlg();await render();toast('已保存')}})}
 function openGoal(id){
   const g=id?goals.find(x=>x.id===id):null;goalEdit=g||null;
