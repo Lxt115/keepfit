@@ -1,9 +1,9 @@
-import os, json, sqlite3, datetime as dt, time, hashlib, hmac, secrets
+import os, re, json, math, sqlite3, datetime as dt, time, hashlib, hmac, secrets
 from contextlib import closing
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from openai import OpenAI, APITimeoutError
+from openai import OpenAI
 
 DB = os.getenv("DB_PATH", "data.db")
 MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-flash")  # V4.1-Flash, 支持图片
@@ -16,6 +16,8 @@ ADMIN_PASS = os.getenv("ADMIN_PASS", "")  # 未配置则随机生成并打印到
 def db():
     c = sqlite3.connect(DB)
     c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA busy_timeout=5000")
     return c
 
 
@@ -50,8 +52,8 @@ with closing(db()) as c:
     CREATE TABLE IF NOT EXISTS weights(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, kg REAL);
     CREATE TABLE IF NOT EXISTS sleeps(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, sleep_time TEXT, wake_time TEXT,
       nap_sleep_time TEXT, nap_wake_time TEXT, note TEXT);
-    CREATE INDEX IF NOT EXISTS i_wt ON weights(date); CREATE INDEX IF NOT EXISTS i_sl ON sleeps(date);
-    CREATE INDEX IF NOT EXISTS i_m ON meals(date); CREATE INDEX IF NOT EXISTS i_w ON workouts(date);
+    DROP INDEX IF EXISTS i_wt; DROP INDEX IF EXISTS i_sl;
+    DROP INDEX IF EXISTS i_m; DROP INDEX IF EXISTS i_w;
     """)
     cols = {r["name"] for r in c.execute("PRAGMA table_info(sleeps)")}
     for col in ("nap_sleep_time", "nap_wake_time"):  # 兼容旧库
@@ -85,6 +87,13 @@ with closing(db()) as c:
     admin_id = c.execute("SELECT id FROM users WHERE username=?", (ADMIN_USER,)).fetchone()["id"]
     for t in ("profile", "goals", "meals", "workouts", "weights", "sleeps"):
         c.execute(f"UPDATE {t} SET user_id=? WHERE user_id IS NULL", (admin_id,))
+    # 复合索引：多用户下查询均按 (user_id, date) 过滤，须在补齐 user_id 列后创建
+    for _idx, _tbl, _cols in (("i_meals", "meals", "user_id, date"),
+                              ("i_workouts", "workouts", "user_id, date"),
+                              ("i_weights", "weights", "user_id, date"),
+                              ("i_sleeps", "sleeps", "user_id, date"),
+                              ("i_goals", "goals", "user_id")):
+        c.execute(f"CREATE INDEX IF NOT EXISTS {_idx} ON {_tbl}({_cols})")
     # profile 改为每用户一行：旧表 id=1 单行结构迁移为按 user_id 唯一（仅首次迁移）
     if not c.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='ux_profile_user'").fetchone():
         c.execute("ALTER TABLE profile RENAME TO profile_old")
@@ -297,25 +306,27 @@ def age_of(birth: str):
     return t.year - y - (1 if t.month < m else 0)
 
 
-def bmr_value(uid: int, p=None):
+def bmr_value(uid: int, p=None, weight=None):
     """基础代谢率：按 Mifflin-St Jeor 公式计算（体重取最近一次称重）"""
     p = p or get_profile(uid)
     if not p or not p.get("height_cm") or not p.get("birth"):
         return 0
-    weight = latest_weight(uid)
+    if weight is None:
+        weight = latest_weight(uid)
     if weight is None:
         return 0
     age = age_of(p["birth"])
     return 10 * weight + 6.25 * p["height_cm"] - 5 * age + (5 if p["sex"] == "male" else -161)
 
 
-def budget(uid: int, burn, p=None):
+def budget(uid: int, burn, p=None, weight=None):
     """基础代谢*1.2(久坐系数,运动单独记) - 为达成启用目标每日需要的热量缺口 + 运动消耗"""
     p = p or get_profile(uid)
     if not p:
         return {}
-    weight = latest_weight(uid)
-    bmr = bmr_value(uid, p)
+    if weight is None:
+        weight = latest_weight(uid)
+    bmr = bmr_value(uid, p, weight)
     if weight is None or not bmr:
         return {}
     base = bmr * 1.2
@@ -362,8 +373,9 @@ def macros(uid: int, date: str, burn: float = 0):
         protein += kcal * p_ / 4
         fat += kcal * f_ / 9
     # 理想值：蛋白质按体重 1.6g/kg，脂肪占预算 25%，碳水占剩余热量
-    weight = latest_weight(uid) or 65
-    bud = budget(uid, burn, p).get("budget") or 0
+    weight = latest_weight(uid)
+    bud = budget(uid, burn, p, weight).get("budget") or 0
+    weight = weight or 65
     ideal_protein = round(weight * 1.6)
     ideal_fat = round(bud * .25 / 9)
     ideal_carb = round(max(bud - ideal_protein * 4 - ideal_fat * 9, 0) / 4)
@@ -586,13 +598,17 @@ class ParseIn(BaseModel):
 def meal_history(uid: int, days: int = 7) -> str:
     """最近若干天的饮食记录，供模型处理“和昨天吃的一样”等引用"""
     with closing(db()) as c:
-        rows = c.execute("SELECT date,time,meal_type,name,amount,kcal FROM meals WHERE user_id=? ORDER BY date DESC,time,id",
-                         (uid,)).fetchall()
+        rows = c.execute(
+            """SELECT date,time,meal_type,name,amount,kcal FROM meals
+               WHERE user_id=? AND date IN (
+                 SELECT date FROM meals WHERE user_id=? GROUP BY date ORDER BY date DESC LIMIT ?)
+               ORDER BY date DESC,time,id""",
+            (uid, uid, days)).fetchall()
     by_date = {}
     for r in rows:
         by_date.setdefault(r["date"], []).append(r)
     lines = []
-    for d in sorted(by_date, reverse=True)[:days]:
+    for d in sorted(by_date, reverse=True):
         items = "；".join(f'{r["meal_type"]} {r["name"]} {r["amount"] or ""} {round(r["kcal"] or 0)}kcal'.strip()
                           for r in by_date[d])
         lines.append(f"{d}: {items}")
@@ -608,16 +624,213 @@ def needs_history(text: str) -> bool:
     return any(k in text for k in HISTORY_HINTS)
 
 
-def call_model(msgs):
-    """调用模型；请求超过 10s 失败（多为冷连接/网络抖动）则重试，最多重试 2 次后放弃"""
-    for i in range(3):  # 首次 + 最多 2 次重试
+MODEL_BUDGET_S = 55  # 单次请求的模型总时限（含网络重试与重新生成）；前端 65s 超时，留出余量
+MAX_REGEN = 2  # 输出不符合格式时最多重新生成的次数
+
+
+class ModelTimeout(Exception):
+    """模型总时限用尽"""
+
+
+class BadOutput(Exception):
+    """重新生成后输出仍不符合格式"""
+
+
+def call_model(msgs, deadline):
+    """调用模型，单次超时取剩余时限；耗时 >10s 的失败（多为冷连接/网络抖动）在时限内重试，快速失败（如参数错误）直接抛出"""
+    while True:
+        remain = deadline - time.time()
+        if remain < 3:
+            raise ModelTimeout()
         t = time.time()
         try:
             return client.chat.completions.create(
-                model=MODEL, response_format={"type": "json_object"}, timeout=60, messages=msgs)
+                model=MODEL, response_format={"type": "json_object"}, timeout=remain, messages=msgs)
         except Exception:
-            if time.time() - t < 10 or i == 2:  # 快速失败（如参数错误）不重试；已重试 2 次则放弃
+            if time.time() - t < 10:
                 raise
+
+
+# ---------- 模型输出校验：能安全修正的直接修正，修不了的反馈给模型重新生成 ----------
+_NUM = re.compile(r"-?\d+(?:\.\d+)?")
+_HM = re.compile(r"(\d{1,2}):(\d{2})")
+MEAL_TIME = {"早餐": "08:00", "午餐": "12:30", "晚餐": "18:30", "加餐": "16:00"}
+
+
+def _num(v):
+    """数值规范化：支持 300 / "300" / "300kcal"；无法识别或 NaN/Inf 返回 None"""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, str):
+        m = _NUM.search(v)
+        v = float(m.group()) if m else None
+    if isinstance(v, (int, float)) and math.isfinite(v):
+        return float(v)
+    return None
+
+
+def _str(v):
+    return "" if v is None else str(v).strip()
+
+
+def _is_date(s):
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", s)) and bool(dt.date.fromisoformat(s))
+    except ValueError:
+        return False
+
+
+def _hm(v):
+    """从 "8:00" / "08:00:00" / "2026-10-01 08:00" 中取出 HH:MM，取不到返回 None"""
+    m = _HM.search(v or "")
+    if m and int(m[1]) < 24 and int(m[2]) < 60:
+        return f"{int(m[1]):02d}:{m[2]}"
+    return None
+
+
+def _clock(v):
+    """睡眠时间规范为 YYYY-MM-DD HH:MM（或纯 HH:MM）；空串原样返回；无法识别返回 None"""
+    if not v:
+        return ""
+    try:
+        return dt.datetime.fromisoformat(v).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        pass
+    return _hm(v) if re.fullmatch(r"\d{1,2}:\d{2}", v) else None
+
+
+def _items(data, key, errs):
+    """取数组字段：缺失/null 视为空数组，单个对象包成数组，其余类型记为错误"""
+    v = data.get(key)
+    if v is None:
+        return []
+    if isinstance(v, dict):
+        v = [v]
+    if not isinstance(v, list):
+        errs.append(f"{key} 应为数组")
+        return []
+    out = []
+    for i, x in enumerate(v):
+        if isinstance(x, dict):
+            out.append(x)
+        else:
+            errs.append(f"{key}[{i}] 应为对象")
+    return out
+
+
+def check_parse(data, default_date):
+    """校验记录解析结果，返回 (规范后的数据, 错误列表)"""
+    if not isinstance(data, dict):
+        return None, ["顶层应为JSON对象"]
+    errs = []
+    date = _str(data.get("date")) or default_date
+    if not _is_date(date):
+        errs.append(f"date「{date}」不是 YYYY-MM-DD")
+    meals = []
+    for i, m in enumerate(_items(data, "meals", errs)):
+        name, kcal = _str(m.get("name")), _num(m.get("kcal"))
+        if not name and not kcal:  # 照抄模板的空占位，丢弃
+            continue
+        if not name:
+            errs.append(f"meals[{i}].name 为空")
+        if kcal is None or kcal < 0:
+            errs.append(f"meals[{i}].kcal 不是有效数字")
+            continue
+        mt = _str(m.get("meal_type"))
+        macro = {}
+        for k in ("carb", "protein", "fat"):
+            v = _num(m.get(k))
+            macro[k] = round(v) if v is not None and v >= 0 else None
+        meals.append({"time": _hm(_str(m.get("time"))) or MEAL_TIME.get(mt, "12:00"), "meal_type": mt,
+                      "name": name, "amount": _str(m.get("amount")), "kcal": round(kcal), **macro})
+    workouts = []
+    for i, w in enumerate(_items(data, "workouts", errs)):
+        name, kcal = _str(w.get("name")), _num(w.get("kcal"))
+        if not name and not kcal:
+            continue
+        if not name:
+            errs.append(f"workouts[{i}].name 为空")
+        if kcal is None or kcal < 0:
+            errs.append(f"workouts[{i}].kcal 不是有效数字")
+            continue
+        workouts.append({"name": name, "detail": _str(w.get("detail")), "kcal": round(kcal)})
+    weights = []
+    for i, w in enumerate(_items(data, "weights", errs)):
+        kg = _num(w.get("kg"))
+        if not kg:  # None 或 0：模板占位，视为没有称重
+            continue
+        if not 20 <= kg <= 300:
+            errs.append(f"weights[{i}].kg={kg} 不是合理的公斤数")
+            continue
+        weights.append({"kg": round(kg, 1)})
+    sleeps = []
+    for i, x in enumerate(_items(data, "sleeps", errs)):
+        rec = {k: _clock(_str(x.get(k))) for k in ("sleep_time", "wake_time", "nap_sleep_time", "nap_wake_time")}
+        bad = [k for k, v in rec.items() if v is None]
+        if bad:
+            errs.append(f"sleeps[{i}] 的 {'/'.join(bad)} 不是 YYYY-MM-DD HH:MM")
+            continue
+        if not any(rec.values()):
+            continue
+        rec["note"] = _str(x.get("note"))
+        sleeps.append(rec)
+    reply = _str(data.get("reply"))
+    if not (meals or workouts or weights or sleeps or reply):
+        errs.append("没有任何记录，reply 也为空")
+    return {"date": date, "meals": meals, "workouts": workouts, "weights": weights,
+            "sleeps": sleeps, "reply": reply}, errs
+
+
+def check_summary(data):
+    """校验综合建议结果，返回 (规范后的数据, 错误列表)"""
+    if not isinstance(data, dict):
+        return None, ["顶层应为JSON对象"]
+    errs = []
+    score = _num(data.get("score"))
+    if score is None:
+        errs.append("score 不是数字")
+    verdict = _str(data.get("verdict"))
+    if not verdict:
+        errs.append("verdict 为空")
+    tips = data.get("tips")
+    if isinstance(tips, str):
+        tips = [tips]
+    tips = [_str(t) for t in tips if _str(t)] if isinstance(tips, list) else []
+    if not tips:
+        errs.append("tips 应为非空字符串数组")
+    if errs:
+        return None, errs
+    return {"score": round(min(max(score, 0), 100)), "verdict": verdict,
+            "focus": _str(data.get("focus")), "tips": tips[:3]}, []
+
+
+def _loads(raw):
+    """解析模型输出；兼容被 ```json 代码块包裹的情况"""
+    s = raw.strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s)
+    return json.loads(s)
+
+
+def ask_json(msgs, check, deadline):
+    """调用模型并校验输出；不符合格式时把问题反馈给模型重新生成，最多 MAX_REGEN 次"""
+    msgs = list(msgs)
+    problem = ""
+    for attempt in range(MAX_REGEN + 1):
+        r = call_model(msgs, deadline)
+        raw = (r.choices[0].message.content or "") if r.choices else ""
+        try:
+            data, errs = check(_loads(raw))
+        except ValueError as e:  # json.JSONDecodeError 是 ValueError 子类（含输出被截断的情况）
+            data, errs = None, [f"不是合法的JSON（{getattr(e, 'msg', e)}）"]
+        if not errs:
+            return data
+        problem = "；".join(errs[:6])
+        print(f"[keepfit] 模型输出不符合格式（第 {attempt + 1} 次）：{problem}", flush=True)
+        msgs += [{"role": "assistant", "content": raw[:2000] or "（空）"},
+                 {"role": "user", "content": f"你上一次的输出不符合格式要求：{problem}。"
+                                             "请严格按系统提示中的JSON结构重新生成，只输出一个JSON对象。"}]
+    raise BadOutput(problem)
 
 
 @app.post("/api/parse")
@@ -632,19 +845,19 @@ def parse(b: ParseIn, uid: int = Depends(auth)):
         if role in ("user", "assistant") and h.get("content"):
             msgs.append({"role": role, "content": h["content"]})
     msgs.append({"role": "user", "content": content})
+    return run_model(msgs, lambda d: check_parse(d, b.date))
+
+
+def run_model(msgs, check):
+    """带总时限、格式校验与自动重新生成的模型调用，并把异常转换为 HTTP 错误"""
     try:
-        r = call_model(msgs)
-        data = json.loads(r.choices[0].message.content)
-    except APITimeoutError:
-        raise HTTPException(504, "模型响应超时（60s），请重试")
+        return ask_json(msgs, check, time.time() + MODEL_BUDGET_S)
+    except ModelTimeout:
+        raise HTTPException(504, f"模型响应超时（{MODEL_BUDGET_S}s），请重试")
+    except BadOutput as e:
+        raise HTTPException(502, f"模型连续 {MAX_REGEN + 1} 次返回的格式都不正确（{e}），请重试或换种说法")
     except Exception as e:
-        raise HTTPException(502, f"模型调用/解析失败: {e}")
-    data.setdefault("date", b.date)
-    data.setdefault("meals", [])
-    data.setdefault("workouts", [])
-    data.setdefault("weights", [])
-    data.setdefault("sleeps", [])
-    return data
+        raise HTTPException(502, f"模型调用失败: {e}")
 
 
 class SummaryIn(BaseModel):
@@ -696,19 +909,8 @@ def summary(b: SummaryIn, uid: int = Depends(auth)):
         carb=m["carb"], protein=m["protein"], fat=m["fat"],
         ideal_carb=m["ideal"]["carb"], ideal_protein=m["ideal"]["protein"], ideal_fat=m["ideal"]["fat"],
         meals=day_meals_text(uid, b.date))
-    try:
-        r = call_model([{"role": "system", "content": sys},
-                        {"role": "user", "content": f"请给出 {b.date} 的综合建议"}])
-        data = json.loads(r.choices[0].message.content)
-    except APITimeoutError:
-        raise HTTPException(504, "模型响应超时（60s），请重试")
-    except Exception as e:
-        raise HTTPException(502, f"模型调用/解析失败: {e}")
-    data.setdefault("score", 0)
-    data.setdefault("verdict", "")
-    data.setdefault("focus", "")
-    data.setdefault("tips", [])
-    return data
+    return run_model([{"role": "system", "content": sys},
+                      {"role": "user", "content": f"请给出 {b.date} 的综合建议"}], check_summary)
 
 
 class Commit(BaseModel):

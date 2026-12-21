@@ -263,11 +263,14 @@ async function api(p,o={}){
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),65000);
   let r;
   try{r=await fetch('api/'+p,{method,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:o.body&&JSON.stringify(o.body),signal:ac.signal})}
-  catch(e){throw new Error(e.name==='AbortError'?'请求超时（65s），请重试':e.message)}
+  catch(e){
+    // 网络层失败（Safari 显示为 Load failed）：对无副作用的请求自动重试一次，后端会重新生成
+    if(e.name!=='AbortError'&&o.retry){clearTimeout(tm);await new Promise(s=>setTimeout(s,800));return api(p,{...o,retry:o.retry-1})}
+    throw new Error(e.name==='AbortError'?'请求超时（65s），请重试':'网络中断（'+e.message+'），请重试')}
   finally{clearTimeout(tm)}
   if(r.status===401){showLogin('登录已过期，请重新登录');throw new Error('未登录')}
-  if(!r.ok)throw new Error((await r.text()).slice(0,200));
-  const data=await r.json();
+  if(!r.ok){const t=await r.text();let msg=t;try{msg=JSON.parse(t).detail||t}catch(e){}throw new Error(String(msg).slice(0,200))}
+  let data;try{data=await r.json()}catch(e){throw new Error('服务器返回的内容无法解析，请重试')}
   if(key)cache[key]=data;  // 写请求后清空缓存，保证数据新鲜
   else Object.keys(cache).forEach(k=>delete cache[k]);
   return data}
@@ -330,7 +333,7 @@ async function summary(){
   const el=$('#sadv'),btn=el&&el.nextElementSibling;if(!el||btn.disabled)return;
   btn.disabled=true;btn.textContent='分析中…';
   try{
-    const a=await api('summary',{method:'POST',body:{date}});
+    const a=await api('summary',{method:'POST',body:{date},retry:1});
     el.innerHTML=advBox(a,'综合分',a.focus?`<div class="adv-focus">🎯 ${esc(a.focus)}</div>`:'');
     btn.textContent='🔄 重新生成';
   }catch(e){el.innerHTML=`<div class="adv-box err">${esc(e.message)}</div>`;btn.textContent='📊 生成综合建议'}
@@ -396,7 +399,8 @@ async function send(){
   const images=imgs;imgs=[];badge();$('#txt').value='';$('#txt').style.height='auto';
   L.push({err:images.length?'图像解析中…':'分析中…',load:1});drawChat();$('#send').disabled=true;
   try{const now=new Date();
-    const p=await api('parse',{method:'POST',body:{text,images,date,today:ymd(now),now:now.toTimeString().slice(0,5),history}});
+    const p=await api('parse',{method:'POST',body:{text,images,date,today:ymd(now),now:now.toTimeString().slice(0,5),history},retry:1});
+    for(const k of['meals','workouts','weights','sleeps'])if(!Array.isArray(p[k]))p[k]=[];  // 防御：异常结构不让聊天区渲染崩溃
     L.pop();L.push({p})}catch(e){L.pop();L.push({err:'出错：'+e.message})}
   $('#send').disabled=false;drawChat()}
 async function renderCal(){
