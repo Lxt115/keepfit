@@ -9,7 +9,8 @@ DB = os.getenv("DB_PATH", "data.db")
 MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-flash")  # V4.1-Flash, 支持图片
 client = OpenAI(api_key=os.getenv("DEEPSEEK_API_KEY", ""), base_url="https://api.deepseek.com", max_retries=0)
 SESSION_DAYS = 30  # 登录会话有效期（天）
-ADMIN_USER, ADMIN_PASS = "admin", "123456"  # 旧单账号数据归属的默认管理员
+ADMIN_USER = os.getenv("ADMIN_USER", "admin")  # 首次启动创建的管理员账号（旧单账号数据归属它）
+ADMIN_PASS = os.getenv("ADMIN_PASS", "")  # 未配置则随机生成并打印到启动日志
 
 
 def db():
@@ -76,8 +77,11 @@ with closing(db()) as c:
     if "name" not in pcols:
         c.execute("ALTER TABLE profile ADD COLUMN name TEXT")
     if not c.execute("SELECT 1 FROM users WHERE username=?", (ADMIN_USER,)).fetchone():
+        pw = ADMIN_PASS or secrets.token_urlsafe(9)
         c.execute("INSERT INTO users(username,password,created_at) VALUES(?,?,?)",
-                  (ADMIN_USER, hash_pw(ADMIN_PASS), dt.datetime.now().isoformat(timespec="seconds")))
+                  (ADMIN_USER, hash_pw(pw), dt.datetime.now().isoformat(timespec="seconds")))
+        if not ADMIN_PASS:
+            print(f"[keepfit] 已创建管理员账号 {ADMIN_USER}，初始密码：{pw}（请登录后尽快修改）", flush=True)
     admin_id = c.execute("SELECT id FROM users WHERE username=?", (ADMIN_USER,)).fetchone()["id"]
     for t in ("profile", "goals", "meals", "workouts", "weights", "sleeps"):
         c.execute(f"UPDATE {t} SET user_id=? WHERE user_id IS NULL", (admin_id,))
