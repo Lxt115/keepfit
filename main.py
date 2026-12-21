@@ -1,4 +1,4 @@
-import os, re, json, math, sqlite3, datetime as dt, time, hashlib, hmac, secrets
+import os, re, json, math, bisect, sqlite3, datetime as dt, time, hashlib, hmac, secrets
 from contextlib import closing
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
@@ -52,6 +52,9 @@ with closing(db()) as c:
     CREATE TABLE IF NOT EXISTS weights(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, kg REAL);
     CREATE TABLE IF NOT EXISTS sleeps(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, sleep_time TEXT, wake_time TEXT,
       nap_sleep_time TEXT, nap_wake_time TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS foods(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, amount TEXT,
+      kcal REAL, carb REAL, protein REAL, fat REAL);
+    CREATE INDEX IF NOT EXISTS i_foods ON foods(user_id);
     DROP INDEX IF EXISTS i_wt; DROP INDEX IF EXISTS i_sl;
     DROP INDEX IF EXISTS i_m; DROP INDEX IF EXISTS i_w;
     """)
@@ -161,7 +164,7 @@ class PasswordIn(BaseModel):
 
 
 @app.post("/api/password")
-def change_password(b: PasswordIn, uid: int = Depends(auth)):
+def change_password(b: PasswordIn, uid: int = Depends(auth), authorization: str = Header("")):
     if len(b.new_password) < 6:
         raise HTTPException(400, "新密码至少 6 位")
     with closing(db()) as c:
@@ -169,7 +172,8 @@ def change_password(b: PasswordIn, uid: int = Depends(auth)):
         if not check_pw(b.old_password, u["password"]):
             raise HTTPException(400, "原密码错误")
         c.execute("UPDATE users SET password=? WHERE id=?", (hash_pw(b.new_password), uid))
-        c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))  # 改密后其他会话失效
+        # 改密后其他设备的会话失效，当前会话保留
+        c.execute("DELETE FROM sessions WHERE user_id=? AND token<>?", (uid, authorization[7:].strip()))
         c.commit()
     return {"ok": True}
 
@@ -190,7 +194,8 @@ class Profile(BaseModel):
 @app.get("/api/profile")
 def profile_get(uid: int = Depends(auth)):
     p = get_profile(uid) or {}
-    p["latest_weight"] = latest_weight(uid)  # 最近一次称重，供基本信息卡片展示
+    w = latest_weight_rec(uid) or {}  # 最近一次称重及其日期，供基本信息卡片展示
+    p["latest_weight"], p["latest_weight_date"] = w.get("kg"), w.get("date")
     return p
 
 
@@ -223,9 +228,17 @@ def get_goal(uid: int, gid: int):
     return dict(r) if r else None
 
 
+def expire_goals(c, uid: int):
+    """目标日期已过的目标自动停用（调用方负责 commit）"""
+    c.execute("UPDATE goals SET enabled=0 WHERE user_id=? AND enabled=1 AND target_date<?",
+              (uid, dt.date.today().isoformat()))
+
+
 def active_goal(uid: int):
-    """当前启用的目标（最多一个）"""
+    """当前启用的目标（最多一个）；过期目标先自动停用"""
     with closing(db()) as c:
+        expire_goals(c, uid)
+        c.commit()
         r = c.execute("SELECT * FROM goals WHERE user_id=? AND enabled=1 ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
     return dict(r) if r else None
 
@@ -233,16 +246,25 @@ def active_goal(uid: int):
 @app.get("/api/goals")
 def goals_list(uid: int = Depends(auth)):
     with closing(db()) as c:
+        expire_goals(c, uid)
+        c.commit()
         return [dict(r) for r in c.execute("SELECT * FROM goals WHERE user_id=? ORDER BY id DESC", (uid,))]
+
+
+def check_goal(g: Goal):
+    """校验目标日期格式；已过期的目标不允许启用"""
+    try:
+        td = dt.date.fromisoformat(g.target_date)
+        dt.date.fromisoformat(g.created_date)
+    except ValueError:
+        raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
+    if g.enabled and td < dt.date.today():
+        raise HTTPException(400, "目标日期已过，不能启用；请先把目标日期改到今天或以后")
 
 
 @app.post("/api/goals")
 def goal_create(g: Goal, uid: int = Depends(auth)):
-    try:
-        dt.date.fromisoformat(g.target_date)
-        dt.date.fromisoformat(g.created_date)
-    except ValueError:
-        raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
+    check_goal(g)
     with closing(db()) as c:
         if g.enabled:
             c.execute("UPDATE goals SET enabled=0 WHERE user_id=?", (uid,))
@@ -256,11 +278,7 @@ def goal_create(g: Goal, uid: int = Depends(auth)):
 def goal_update(gid: int, g: Goal, uid: int = Depends(auth)):
     if not get_goal(uid, gid):
         raise HTTPException(404)
-    try:
-        dt.date.fromisoformat(g.target_date)
-        dt.date.fromisoformat(g.created_date)
-    except ValueError:
-        raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
+    check_goal(g)
     with closing(db()) as c:
         if g.enabled:
             c.execute("UPDATE goals SET enabled=0 WHERE user_id=?", (uid,))
@@ -272,8 +290,11 @@ def goal_update(gid: int, g: Goal, uid: int = Depends(auth)):
 
 @app.post("/api/goals/{gid}/enable")
 def goal_enable(gid: int, uid: int = Depends(auth)):
-    if not get_goal(uid, gid):
+    g = get_goal(uid, gid)
+    if not g:
         raise HTTPException(404)
+    if (g["target_date"] or "") < dt.date.today().isoformat():
+        raise HTTPException(400, "目标日期已过，不能启用；请先把目标日期改到今天或以后")
     with closing(db()) as c:
         c.execute("UPDATE goals SET enabled=0 WHERE user_id=?", (uid,))
         c.execute("UPDATE goals SET enabled=1 WHERE id=? AND user_id=?", (gid, uid))
@@ -289,10 +310,24 @@ def goal_delete(gid: int, uid: int = Depends(auth)):
     return {"ok": True}
 
 
+def latest_weight_rec(uid: int):
+    """最近一次称重记录 {kg, date}（无记录返回 None）"""
+    with closing(db()) as c:
+        r = c.execute("SELECT kg, date FROM weights WHERE user_id=? ORDER BY date DESC, id DESC LIMIT 1", (uid,)).fetchone()
+    return dict(r) if r else None
+
+
 def latest_weight(uid: int):
     """最近一次称重（无记录返回 None）"""
+    r = latest_weight_rec(uid)
+    return r["kg"] if r else None
+
+
+def weight_on(uid: int, date: str):
+    """某天的参考体重：当天或之前最近一次称重；之前从未称重则取之后最早一次；无记录返回 None"""
     with closing(db()) as c:
-        r = c.execute("SELECT kg FROM weights WHERE user_id=? ORDER BY date DESC, id DESC LIMIT 1", (uid,)).fetchone()
+        r = (c.execute("SELECT kg FROM weights WHERE user_id=? AND date<=? ORDER BY date DESC, id DESC LIMIT 1", (uid, date)).fetchone()
+             or c.execute("SELECT kg FROM weights WHERE user_id=? ORDER BY date, id LIMIT 1", (uid,)).fetchone())
     return r["kg"] if r else None
 
 
@@ -306,39 +341,45 @@ def age_of(birth: str):
     return t.year - y - (1 if t.month < m else 0)
 
 
-def bmr_value(uid: int, p=None, weight=None):
-    """基础代谢率：按 Mifflin-St Jeor 公式计算（体重取最近一次称重）"""
-    p = p or get_profile(uid)
-    if not p or not p.get("height_cm") or not p.get("birth"):
-        return 0
-    if weight is None:
-        weight = latest_weight(uid)
-    if weight is None:
+def bmr_calc(p, weight):
+    """基础代谢率：Mifflin-St Jeor 公式；资料或体重缺失返回 0"""
+    if not p or not p.get("height_cm") or not p.get("birth") or weight is None:
         return 0
     age = age_of(p["birth"])
+    if age is None:
+        return 0
     return 10 * weight + 6.25 * p["height_cm"] - 5 * age + (5 if p["sex"] == "male" else -161)
 
 
-def budget(uid: int, burn, p=None, weight=None):
-    """基础代谢*1.2(久坐系数,运动单独记) - 为达成启用目标每日需要的热量缺口 + 运动消耗"""
+def bmr_value(uid: int, p=None, weight=None):
+    """基础代谢率（体重未给出时取最近一次称重）"""
+    p = p or get_profile(uid)
+    if weight is None:
+        weight = latest_weight(uid)
+    return bmr_calc(p, weight)
+
+
+def budget(uid: int, burn, p=None, weight=None, date=None):
+    """某天的预算：基础代谢*1.2(久坐系数,运动单独记) - 为达成启用目标每日需要的热量缺口 + 运动消耗。
+    体重取该日当天或之前最近一次称重；目标只在其创建日期到目标日期之间生效，剩余天数从该日起算"""
+    date = date or dt.date.today().isoformat()
     p = p or get_profile(uid)
     if not p:
         return {}
     if weight is None:
-        weight = latest_weight(uid)
-    bmr = bmr_value(uid, p, weight)
+        weight = weight_on(uid, date)
+    bmr = bmr_calc(p, weight)
     if weight is None or not bmr:
         return {}
     base = bmr * 1.2
     g = active_goal(uid)
-    if g:
+    deficit = 0
+    if g and (g["created_date"] or "") <= date <= (g["target_date"] or ""):
         try:
-            days = max((dt.date.fromisoformat(g["target_date"]) - dt.date.today()).days, 1)
+            days = max((dt.date.fromisoformat(g["target_date"]) - dt.date.fromisoformat(date)).days, 1)
         except Exception:
             days = 90
         deficit = min(max((weight - g["target_weight_kg"]) * 7700 / days, 0), 1000)
-    else:
-        deficit = 0
     return {"bmr": round(bmr), "base": round(base), "deficit": round(deficit),
             "budget": round(base - deficit + burn)}
 
@@ -373,8 +414,8 @@ def macros(uid: int, date: str, burn: float = 0):
         protein += kcal * p_ / 4
         fat += kcal * f_ / 9
     # 理想值：蛋白质按体重 1.6g/kg，脂肪占预算 25%，碳水占剩余热量
-    weight = latest_weight(uid)
-    bud = budget(uid, burn, p, weight).get("budget") or 0
+    weight = weight_on(uid, date)
+    bud = budget(uid, burn, p, weight, date).get("budget") or 0
     weight = weight or 65
     ideal_protein = round(weight * 1.6)
     ideal_fat = round(bud * .25 / 9)
@@ -399,7 +440,7 @@ def day(date: str, uid: int = Depends(auth)):
         sleeps = [dict(r) for r in c.execute("SELECT * FROM sleeps WHERE user_id=? AND date=? ORDER BY id", (uid, date))]
     intake = sum(m["kcal"] or 0 for m in meals)
     burn = sum(w["kcal"] or 0 for w in works)
-    return {"meals": meals, "workouts": works, "weights": weights, "sleeps": sleeps, "intake": round(intake), "burn": round(burn), **budget(uid, burn)}
+    return {"meals": meals, "workouts": works, "weights": weights, "sleeps": sleeps, "intake": round(intake), "burn": round(burn), **budget(uid, burn, date=date)}
 
 
 def sleep_minutes(sleep_time, wake_time):
@@ -433,21 +474,29 @@ def _day_map(uid: int, start: str, end: str):
             SELECT date, kcal i, 0 b FROM meals WHERE user_id=? AND date>=? AND date<=? UNION ALL
             SELECT date, 0, kcal FROM workouts WHERE user_id=? AND date>=? AND date<=?) GROUP BY date""",
             (uid, start, end, uid, start, end)).fetchall()
-        ws = c.execute("SELECT date, kg FROM weights WHERE user_id=? AND date>=? AND date<=? ORDER BY id", (uid, start, end)).fetchall()
+        # 取到区间末为止的全部称重：既用于区间内的体重点，也用于推算每天的参考体重
+        all_ws = c.execute("SELECT date, kg FROM weights WHERE user_id=? AND date<=? ORDER BY date, id", (uid, end)).fetchall()
+        first_w = all_ws[0]["kg"] if all_ws else (lambda r: r["kg"] if r else None)(
+            c.execute("SELECT kg FROM weights WHERE user_id=? ORDER BY date, id LIMIT 1", (uid,)).fetchone())
         ss = c.execute("SELECT date, sleep_time, wake_time, nap_sleep_time, nap_wake_time FROM sleeps WHERE user_id=? AND date>=? AND date<=? ORDER BY id", (uid, start, end)).fetchall()
     out = {r["date"]: {"intake": round(r["i"] or 0), "burn": round(r["b"] or 0), "weight": None, "sleep": None} for r in rows}
-    for w in ws:  # 同一天多次称重取最后一次
-        out.setdefault(w["date"], {"intake": 0, "burn": 0, "weight": None, "sleep": None})["weight"] = w["kg"]
+    by_day = {}  # 同一天多次称重取最后一次
+    for w in all_ws:
+        by_day[w["date"]] = w["kg"]
+    for d, kg in by_day.items():
+        if d >= start:
+            out.setdefault(d, {"intake": 0, "burn": 0, "weight": None, "sleep": None})["weight"] = kg
     for s in ss:  # 同一天多条睡眠累加时长（分钟）
         m = row_sleep_minutes(s)
         if m:
             d = out.setdefault(s["date"], {"intake": 0, "burn": 0, "weight": None, "sleep": None})
             d["sleep"] = (d["sleep"] or 0) + m
-    base = round(bmr_value(uid) * 1.2)  # 基础代谢*1.2(久坐系数)，与记录页预算口径一致
-    for v in out.values():
-        v.setdefault("weight", None)
-        v.setdefault("sleep", None)
-        v["base"] = base
+    # 每天的基础消耗 = 基础代谢*1.2(久坐系数)，体重取当天或之前最近一次称重，与记录页预算口径一致
+    p = get_profile(uid)
+    w_dates = sorted(by_day)
+    for d, v in out.items():
+        i = bisect.bisect_right(w_dates, d)
+        v["base"] = round(bmr_calc(p, by_day[w_dates[i - 1]] if i else first_w) * 1.2)
     return out
 
 
@@ -554,14 +603,90 @@ def export(start: str, end: str, kinds: str, uid: int = Depends(auth)):  # kinds
                     headers={"Content-Disposition": f"attachment; filename=keepfit.xlsx; filename*=UTF-8''{quote(name)}"})
 
 
+MEAL_TYPES = ("早餐", "午餐", "晚餐", "加餐")
+
+
+class MealEdit(BaseModel):
+    meal_type: str
+
+
+@app.put("/api/meals/{mid}")
+def meal_update(mid: int, b: MealEdit, uid: int = Depends(auth)):
+    """修改已保存饮食记录的餐次"""
+    if b.meal_type not in MEAL_TYPES:
+        raise HTTPException(400, "餐次应为早餐/午餐/晚餐/加餐")
+    with closing(db()) as c:
+        n = c.execute("UPDATE meals SET meal_type=? WHERE id=? AND user_id=?", (b.meal_type, mid, uid)).rowcount
+        c.commit()
+    if not n:
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+class Food(BaseModel):
+    name: str
+    amount: str = ""
+    kcal: float
+    carb: float | None = None
+    protein: float | None = None
+    fat: float | None = None
+
+
+def check_food(f: Food):
+    f.name, f.amount = f.name.strip(), (f.amount or "").strip()
+    if not f.name:
+        raise HTTPException(400, "请填写食物名称")
+    if f.kcal < 0 or any(v is not None and v < 0 for v in (f.carb, f.protein, f.fat)):
+        raise HTTPException(400, "热量和营养素不能为负数")
+
+
+@app.get("/api/foods")
+def foods_list(uid: int = Depends(auth)):
+    """常吃食物"""
+    with closing(db()) as c:
+        return [dict(r) for r in c.execute("SELECT * FROM foods WHERE user_id=? ORDER BY id", (uid,))]
+
+
+@app.post("/api/foods")
+def food_create(f: Food, uid: int = Depends(auth)):
+    """新增常吃食物；同名同份量的已存在时更新其数值，避免重复"""
+    check_food(f)
+    vals = (f.kcal, f.carb, f.protein, f.fat)
+    with closing(db()) as c:
+        r = c.execute("SELECT id FROM foods WHERE user_id=? AND name=? AND COALESCE(amount,'')=?",
+                      (uid, f.name, f.amount)).fetchone()
+        if r:
+            c.execute("UPDATE foods SET kcal=?,carb=?,protein=?,fat=? WHERE id=?", (*vals, r["id"]))
+            fid = r["id"]
+        else:
+            fid = c.execute("INSERT INTO foods(user_id,name,amount,kcal,carb,protein,fat) VALUES(?,?,?,?,?,?,?)",
+                            (uid, f.name, f.amount, *vals)).lastrowid
+        c.commit()
+    return {"id": fid}
+
+
+@app.put("/api/foods/{fid}")
+def food_update(fid: int, f: Food, uid: int = Depends(auth)):
+    check_food(f)
+    with closing(db()) as c:
+        n = c.execute("UPDATE foods SET name=?,amount=?,kcal=?,carb=?,protein=?,fat=? WHERE id=? AND user_id=?",
+                      (f.name, f.amount, f.kcal, f.carb, f.protein, f.fat, fid, uid)).rowcount
+        c.commit()
+    if not n:
+        raise HTTPException(404)
+    return {"ok": True}
+
+
 @app.delete("/api/{kind}/{id}")
 def delete(kind: str, id: int, uid: int = Depends(auth)):
-    if kind not in ("meals", "workouts", "weights", "sleeps"):
+    """删除记录，并返回被删除的那一行，供前端“撤销”时原样恢复"""
+    if kind not in ("meals", "workouts", "weights", "sleeps", "foods"):
         raise HTTPException(404)
     with closing(db()) as c:
+        r = c.execute(f"SELECT * FROM {kind} WHERE id=? AND user_id=?", (id, uid)).fetchone()
         c.execute(f"DELETE FROM {kind} WHERE id=? AND user_id=?", (id, uid))
         c.commit()
-    return {"ok": True}
+    return {"ok": True, "row": dict(r) if r else None}
 
 
 SYSTEM = """你是饮食与运动记录助手。把用户消息拆分成结构化记录，只输出一个JSON对象，不要任何其他文字：
@@ -835,7 +960,7 @@ def ask_json(msgs, check, deadline):
 
 @app.post("/api/parse")
 def parse(b: ParseIn, uid: int = Depends(auth)):
-    sys = SYSTEM.format(today=b.today, now=b.now, date=b.date, weight=latest_weight(uid) or 65,
+    sys = SYSTEM.format(today=b.today, now=b.now, date=b.date, weight=weight_on(uid, b.date) or 65,
                         history=meal_history(uid) if needs_history(b.text) else "（本次未引用历史记录）")
     content = [{"type": "text", "text": b.text or "（见图片）"}]
     content += [{"type": "image_url", "image_url": {"url": u}} for u in b.images]
@@ -904,8 +1029,8 @@ def summary(b: SummaryIn, uid: int = Depends(auth)):
     g = active_goal(uid) or {}
     sys = SUMMARY_SYSTEM.format(
         sex="女" if p.get("sex") == "female" else "男", age=age_of(p.get("birth")) or "-",
-        weight=latest_weight(uid) or "-", target=g.get("target_weight_kg", "-"),
-        budget=budget(uid, burn).get("budget", "-"), intake=round(intake), burn=round(burn),
+        weight=weight_on(uid, b.date) or "-", target=g.get("target_weight_kg", "-"),
+        budget=budget(uid, burn, date=b.date).get("budget", "-"), intake=round(intake), burn=round(burn),
         carb=m["carb"], protein=m["protein"], fat=m["fat"],
         ideal_carb=m["ideal"]["carb"], ideal_protein=m["ideal"]["protein"], ideal_fat=m["ideal"]["fat"],
         meals=day_meals_text(uid, b.date))

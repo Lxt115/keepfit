@@ -111,8 +111,8 @@ svg.ch{width:100%;height:auto;margin-top:6px}
 .dlg .ic{width:52px;height:52px;margin:0 auto 12px;border-radius:50%;background:rgba(239,68,68,.12);color:var(--rd);display:flex;align-items:center;justify-content:center}
 .dlg .ic svg{width:26px;height:26px}
 .dlg h3{margin:0 0 6px;font-size:17px}
-.dlg p{margin:0 0 18px;font-size:13px;color:var(--sub);line-height:1.5}
-.dlg p:has(.f){margin:0 0 14px;color:var(--tx)}
+.dlg-body{margin:0 0 18px;font-size:13px;color:var(--sub);line-height:1.5}
+.dlg-body:has(.f){margin:0 0 14px;color:var(--tx)}
 .dlg .btns{margin-top:0}
 .dlg .btn.d{background:linear-gradient(135deg,#f97316,#ef4444);color:#fff;border:0}
 .sw{position:relative;width:46px;height:26px;flex:none;display:inline-block}
@@ -174,10 +174,46 @@ svg.ch{width:100%;height:auto;margin-top:6px}
 .gbox .ga button{border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:4px 12px;font-size:13px;color:var(--sub)}
 .gbox .ga button.d{color:var(--rd)}
 .gadd{width:100%;margin-top:12px;padding:11px;border-radius:14px;border:1px dashed var(--ac);background:rgba(16,185,129,.06);color:var(--ac);font-weight:600;font-size:14px}
+/* 回到今天 */
+header h1.jump{cursor:pointer}
+header h1 .today{color:var(--ac);font-weight:600}
+/* 体重·作息 紧凑行 */
+.mrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0}
+.mrow+.mrow{border-top:1px solid var(--bd)}
+.mrow .ml{font-weight:600;white-space:nowrap}
+.mrow .mv{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;min-width:0}
+.mrow .none{color:var(--sub);font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:2px;background:var(--bg);border-radius:999px;padding:2px 2px 2px 10px;font-size:13px;font-weight:600}
+.pill .x{padding:2px 6px}
+/* 已保存饮食可点开改餐次 */
+.row .n.tap{cursor:pointer}
+.row .n .ed{color:var(--sub);font-size:12px;margin-left:4px}
+.mt-sel{border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;font-size:12px;padding:1px 4px;margin-right:2px}
+/* 常吃食物快捷栏 */
+#quick{display:none;gap:8px;padding:0 12px 8px;overflow-x:auto;flex:none;scrollbar-width:none}
+#quick::-webkit-scrollbar{display:none}
+#quick.on{display:flex}
+#quick button{flex:none;border:1px solid var(--bd);background:var(--card);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--tx);box-shadow:var(--sh);white-space:nowrap}
+#quick button small{color:var(--sub);margin-left:4px;font-size:11px}
+.frow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--bd)}
+.frow:first-of-type{border-top:0}
+.frow .n{min-width:0}.frow .n small{display:block;color:var(--sub);font-size:12px}
+.frow .ga{display:flex;gap:6px;flex:none}
+.frow .ga button{border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:4px 10px;font-size:13px;color:var(--sub)}
+.frow .ga button.d{color:var(--rd)}
+.fgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.fgrid label{margin:10px 0 4px}
+/* 轻提示 */
+#toast{position:fixed;left:50%;bottom:calc(132px + env(safe-area-inset-bottom));z-index:200;transform:translate(-50%,16px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;
+  display:flex;align-items:center;gap:12px;max-width:calc(100% - 40px);padding:10px 16px;border-radius:14px;background:#1f2925;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toast.err{background:var(--rd)}
+#toast button{border:0;background:none;color:#6ee7b7;font-weight:700;padding:0;white-space:nowrap}
+#toast.err button{color:#fff}
 /* 登录页 */
 #login{display:none;position:fixed;inset:0;z-index:100;background:var(--bg);align-items:center;justify-content:center;padding:24px}
 body.login #login{display:flex}
-body.login header,body.login main,body.login #bar,body.login #thumbs,body.login nav{display:none}
+body.login header,body.login main,body.login #bar,body.login #thumbs,body.login #quick,body.login nav{display:none}
 .lbox{width:100%;max-width:340px;background:var(--card);border-radius:22px;padding:26px 22px 20px;box-shadow:var(--sh)}
 .lbox h2{margin:0 0 4px;font-size:20px;text-align:center}
 .lbox p{margin:0 0 18px;font-size:13px;color:var(--sub);text-align:center}
@@ -193,6 +229,7 @@ body.login header,body.login main,body.login #bar,body.login #thumbs,body.login 
 <header><button class="rb" id="prev" onclick="shift(-1)">‹</button><h1 id="title"></h1><button class="rb" id="next" onclick="shift(1)">›</button><button class="rb" id="exp" onclick="openExport()" title="导出" style="display:none"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button></header>
 <main id="main"></main>
 <div id="thumbs"></div>
+<div id="quick"></div>
 <div id="bar">
  <button class="ib" style="position:relative" onclick="pickImg()"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span class="badge" id="nimg" hidden></span></button>
  <textarea id="txt" rows="1" placeholder="说说你吃了什么、练了什么…"></textarea>
@@ -208,12 +245,13 @@ body.login header,body.login main,body.login #bar,body.login #thumbs,body.login 
 </nav>
 <div id="modal" onclick="if(event.target===this)closeDlg()">
  <div class="dlg">
-  <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></div>
-  <h3 id="dlg-title">删除这条记录？</h3>
-  <p id="dlg-body">删除后将无法恢复，确定要继续吗？</p>
-  <div class="btns"><button class="btn" onclick="closeDlg()">取消</button><button class="btn d" id="dlg-ok">删除</button></div>
+  <div class="ic" id="dlg-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></div>
+  <h3 id="dlg-title"></h3>
+  <div class="dlg-body" id="dlg-body"></div>
+  <div class="btns"><button class="btn" onclick="closeDlg()">取消</button><button class="btn p" id="dlg-ok">确定</button></div>
  </div>
 </div>
+<div id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);
 const ymd=d=>d.toLocaleDateString('sv');
@@ -234,7 +272,16 @@ function sleepTxt(s){
     if(a&&b)h+=' · '+dur(a,b);
   }
   return h||'—'}
-const MI={'早餐':'🌅','午餐':'🍱','晚餐':'🌙','加餐':'🍎'};
+const MI={'早餐':'🌅','午餐':'🍱','晚餐':'🌙','加餐':'🍎'},MT=Object.keys(MI),MTIME={'早餐':'08:00','午餐':'12:30','晚餐':'18:30','加餐':'16:00'};
+// 按时刻推断餐次：早上→早餐，中午→午餐，下午→加餐，傍晚→晚餐，深夜→加餐
+function guessMeal(t){const h=+String(t||'').slice(0,2);return isNaN(h)?'午餐':h<10?'早餐':h<14?'午餐':h<17?'加餐':h<21?'晚餐':'加餐'}
+// 体重·作息行用的紧凑睡眠文本
+function sleepShort(s){
+  const out=[];
+  if(s.sleep_time||s.wake_time){const a=hhmm(s.sleep_time),b=hhmm(s.wake_time);out.push('🌙 '+(a||'?')+'→'+(b||'?')+(a&&b?' '+dur(a,b):''))}
+  if(s.nap_sleep_time||s.nap_wake_time){const a=hhmm(s.nap_sleep_time),b=hhmm(s.nap_wake_time);out.push('午休 '+(a&&b?dur(a,b):(a||'?')+'→'+(b||'?')))}
+  return out.join(' · ')||'—'}
+let foods=[],dayData=null;const foldState={};  // foldState: "日期:卡片" -> 是否折叠（用户手动切换过才有值）
 let token=localStorage.t||'',username=localStorage.u||'',date=ymd(new Date()),view='day',imgs=[],chat={},profile={},calMonth=date.slice(0,7),trendMode='w',wMode='d',rangeStart=date.slice(0,7),rangeEnd=date.slice(0,7);
 const cache={};  // GET 请求缓存：key -> 数据，用于切换标签时秒开
 function showLogin(msg){
@@ -275,6 +322,24 @@ async function api(p,o={}){
   else Object.keys(cache).forEach(k=>delete cache[k]);
   return data}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// 轻提示：替代 alert；带 action 时显示一个操作按钮（如“撤销”），停留 5 秒
+let toastT;
+function toast(msg,{type='',action='',onAction=null}={}){
+  const el=$('#toast');clearTimeout(toastT);
+  el.className='on '+type;
+  el.innerHTML=`<span>${esc(msg)}</span>`+(action?`<button>${esc(action)}</button>`:'');
+  if(action)el.querySelector('button').onclick=()=>{el.className='';clearTimeout(toastT);onAction&&onAction()};
+  toastT=setTimeout(()=>el.className='',action?5000:type==='err'?4000:2200)}
+// 通用弹窗：body 为 HTML；onOk 抛出的错误以提示显示且弹窗保持打开；icon=true 时显示红色删除图标
+function openDlg({title,body='',ok='确定',okCls='btn p',onOk=null,icon=false}){
+  $('#dlg-title').textContent=title;
+  $('#dlg-body').innerHTML=body;
+  $('#dlg-ic').style.display=icon?'':'none';
+  const k=$('#dlg-ok');
+  k.style.display=onOk?'':'none';k.textContent=ok;k.className=okCls;k.disabled=false;
+  k.onclick=onOk&&(async()=>{k.disabled=true;try{await onOk()}catch(e){toast(e.message,{type:'err'})}finally{k.disabled=false}});
+  $('#modal').classList.add('on')}
+function closeDlg(){$('#modal').classList.remove('on')}
 function go(v){view=v;render()}
 function shift(n){
   if(view==='cal'){const[y,m]=calMonth.split('-').map(Number);calMonth=ymd(new Date(y,m-1+n,1)).slice(0,7)}
@@ -286,11 +351,20 @@ async function render(){
     $('#bar').style.display=view==='day'?'flex':'none';
     $('#prev').style.visibility=$('#next').style.visibility=(view==='set'||view==='trend')?'hidden':'visible';
     $('#exp').style.display=view==='trend'?'flex':'none';
+    drawQuick();
+    // 标题：不在今天/本月时显示“回到今天/本月”，点击标题即跳回
+    const td=ymd(new Date()),tt=$('#title');
+    tt.onclick=null;tt.classList.remove('jump');
     if(view==='day'){
       const dd=new Date(date+'T00:00');
-      $('#title').innerHTML=`${dd.toLocaleDateString('zh-CN',{month:'long',day:'numeric'})}<small>${dd.toLocaleDateString('zh-CN',{weekday:'long'})}${date===ymd(new Date())?' · 今天':''}</small>`;
+      tt.innerHTML=`${dd.toLocaleDateString('zh-CN',{month:'long',day:'numeric'})}<small>${dd.toLocaleDateString('zh-CN',{weekday:'long'})} · ${date===td?'今天':'<span class="today">回到今天</span>'}</small>`;
+      if(date!==td){tt.classList.add('jump');tt.onclick=()=>{date=td;render()}}
       await renderDay();$('#main').scrollTop=0}
-    else if(view==='cal'){const[y,m]=calMonth.split('-');$('#title').innerHTML=`${y}年${+m}月`;await renderCal()}
+    else if(view==='cal'){
+      const[y,m]=calMonth.split('-');
+      tt.innerHTML=`${y}年${+m}月`+(calMonth!==td.slice(0,7)?'<small class="today">回到本月</small>':'');
+      if(calMonth!==td.slice(0,7)){tt.classList.add('jump');tt.onclick=()=>{calMonth=td.slice(0,7);render()}}
+      await renderCal()}
     else if(view==='trend'){$('#title').innerHTML='趋势';await renderTrend()}
     else{$('#title').innerHTML='我的';await renderSet()}
   }catch(e){$('#main').innerHTML=`<div class="card err">出错了：${esc(e.message)}</div>`}}
@@ -304,19 +378,23 @@ function drawDay(d){
   <div class="mid"><b>${left==null?'-':Math.abs(left)}</b><span>${over?'已超出 kcal':'还可摄入 kcal'}</span></div></div>
   <div class="stats"><div><span>摄入</span><b>${d.intake}</b></div><div><span>运动消耗</span><b>${d.burn}</b></div><div><span>今日预算</span><b>${bud??'-'}</b></div></div></section>`;
   if(!profile.height_cm)h+=`<div class="card">👉 先到「我的」页填写基本信息和减肥目标，才能计算每日预算。</div>`;
-  h+=`<div class="card"><div class="sec tap" onclick="fold(this)">饮食<em>${d.intake} kcal<span class="ar">▾</span></em></div><div class="body">`;
+  // 体重和作息各占一行，放在最前面作为当天概况
+  const wts=d.weights.map(w=>`<span class="pill">${w.kg} kg<button class="x" aria-label="删除" onclick="del('weights',${w.id})">✕</button></span>`).join('')||'<span class="none">未记录</span>';
+  const slp=d.sleeps.map(s=>`<span class="pill" title="${esc(s.note)}">${esc(sleepShort(s))}<button class="x" aria-label="删除" onclick="del('sleeps',${s.id})">✕</button></span>`).join('')||'<span class="none">未记录</span>';
+  h+=`<div class="card"><div class="mrow"><span class="ml">⚖️ 体重</span><div class="mv">${wts}</div></div><div class="mrow"><span class="ml">😴 作息</span><div class="mv">${slp}</div></div></div>`;
+  // 没有记录的卡片默认折叠；用户手动展开/折叠过则按用户的选择
+  const fd=(k,empty)=>(foldState[date+':'+k]??empty)?'fold':'';
+  h+=`<div class="card ${fd('meal',!d.meals.length)}" data-k="meal"><div class="sec tap" onclick="fold(this)">饮食<em>${d.intake} kcal<span class="ar">▾</span></em></div><div class="body">`;
   h+=`<div id="mac"></div>`;
   if(!d.meals.length)h+=`<div class="empty">还没有记录</div>`;
-  for(const t of ['早餐','午餐','晚餐','加餐']){
+  for(const t of MT){
     const L=d.meals.filter(m=>m.meal_type===t);if(!L.length)continue;
-    h+=`<div class="grp">${MI[t]} ${t} · ${Math.round(L.reduce((a,m)=>a+m.kcal,0))} kcal</div>`+L.map(m=>`<div class="row"><div class="n">${esc(m.name)}<small>${esc(m.time)} ${esc(m.amount)}</small></div><div class="k">${Math.round(m.kcal)}<button class="x" onclick="del('meals',${m.id})">✕</button></div></div>`).join('')}
-  h+=`</div></div><div class="card"><div class="sec tap" onclick="fold(this)">运动<em>${d.burn} kcal<span class="ar">▾</span></em></div><div class="body">`;
-  h+=d.workouts.map(w=>`<div class="row"><div class="n">${esc(w.name)}<small>${esc(w.detail)}</small></div><div class="k w">-${Math.round(w.kcal)}<button class="x" onclick="del('workouts',${w.id})">✕</button></div></div>`).join('')||`<div class="empty">还没有记录</div>`;
-  h+=`</div></div><div class="card"><div class="sec tap" onclick="fold(this)">体重<span class="ar">▾</span></div><div class="body">`+(d.weights.map(w=>`<div class="row"><div class="n">⚖️ ${w.kg} kg</div><div class="k"><button class="x" onclick="del('weights',${w.id})">✕</button></div></div>`).join('')||`<div class="empty">还没有记录</div>`)
-  +`</div></div><div class="card"><div class="sec tap" onclick="fold(this)">作息<span class="ar">▾</span></div><div class="body">`+(d.sleeps.map(s=>`<div class="row"><div class="n">${sleepTxt(s)}<small>${esc(s.note)}</small></div><div class="k"><button class="x" onclick="del('sleeps',${s.id})">✕</button></div></div>`).join('')||`<div class="empty">还没有记录</div>`)
-  +`</div></div><div class="card"><div class="sec">综合建议</div><div id="sadv"></div><button class="btn adv" onclick="summary()">📊 生成综合建议</button></div><div id="chat"></div>`;
-  $('#main').innerHTML=h;drawChat();drawMac()}
-function fold(el){el.closest('.card').classList.toggle('fold')}
+    h+=`<div class="grp">${MI[t]} ${t} · ${Math.round(L.reduce((a,m)=>a+m.kcal,0))} kcal</div>`+L.map(m=>`<div class="row"><div class="n tap" onclick="editMeal(${m.id})">${esc(m.name)}<span class="ed">✎</span><small>${esc(m.time)} ${esc(m.amount)}</small></div><div class="k">${Math.round(m.kcal)}<button class="x" aria-label="删除" onclick="del('meals',${m.id})">✕</button></div></div>`).join('')}
+  h+=`</div></div><div class="card ${fd('work',!d.workouts.length)}" data-k="work"><div class="sec tap" onclick="fold(this)">运动<em>${d.burn} kcal<span class="ar">▾</span></em></div><div class="body">`;
+  h+=d.workouts.map(w=>`<div class="row"><div class="n">${esc(w.name)}<small>${esc(w.detail)}</small></div><div class="k w">-${Math.round(w.kcal)}<button class="x" aria-label="删除" onclick="del('workouts',${w.id})">✕</button></div></div>`).join('')||`<div class="empty">还没有记录</div>`;
+  h+=`</div></div><div class="card"><div class="sec">综合建议</div><div id="sadv"></div><button class="btn adv" onclick="summary()">📊 生成综合建议</button></div><div id="chat"></div>`;
+  dayData=d;$('#main').innerHTML=h;drawChat();drawMac()}
+function fold(el){const c=el.closest('.card');c.classList.toggle('fold');if(c.dataset.k)foldState[date+':'+c.dataset.k]=c.classList.contains('fold')}
 function advBox(a,label,extra){
   const sc=Math.max(0,Math.min(100,+a.score||0));
   return `<div class="adv-box"><div class="adv-hd"><b>${sc}</b><span>${label}</span><em>${esc(a.verdict)}</em></div>
@@ -338,13 +416,37 @@ async function summary(){
     btn.textContent='🔄 重新生成';
   }catch(e){el.innerHTML=`<div class="adv-box err">${esc(e.message)}</div>`;btn.textContent='📊 生成综合建议'}
   btn.disabled=false}
-function closeDlg(){$('#modal').classList.remove('on');$('#dlg-ok').style.display=''}
-function del(k,id){
-  const m=$('#modal'),ok=$('#dlg-ok');
-  $('#dlg-title').textContent='删除这条记录？';$('#dlg-body').textContent='删除后将无法恢复，确定要继续吗？';
-  ok.style.display='';ok.textContent='删除';ok.className='btn d';
-  m.classList.add('on');
-  ok.onclick=async()=>{ok.disabled=true;try{await api(k+'/'+id,{method:'DELETE'});closeDlg();render()}catch(e){alert('删除失败：'+e.message)}finally{ok.disabled=false}}}
+// 删除记录不再二次确认：直接删除，5 秒内可撤销（撤销时把后端返回的原记录重新写入）
+async function del(k,id){
+  try{
+    const r=await api(k+'/'+id,{method:'DELETE'});
+    await render();
+    toast('已删除',{action:'撤销',onAction:()=>undoDel(k,r.row)});
+  }catch(e){toast('删除失败：'+e.message,{type:'err'})}}
+async function undoDel(k,row){
+  if(!row)return;
+  try{
+    if(k==='foods')await api('foods',{method:'POST',body:row});
+    else await api('commit',{method:'POST',body:{date:row.date,[k]:[row]}});
+    await render();toast('已恢复');
+  }catch(e){toast('恢复失败：'+e.message,{type:'err'})}}
+// 点开已保存的饮食：修改餐次，或加入常吃食物
+function editMeal(id){
+  const m=(dayData&&dayData.meals||[]).find(x=>x.id===id);if(!m)return;
+  const mac=m.carb!=null||m.protein!=null||m.fat!=null?` · 碳水 ${Math.round(m.carb||0)}g 蛋白 ${Math.round(m.protein||0)}g 脂肪 ${Math.round(m.fat||0)}g`:'';
+  openDlg({title:m.name,ok:'保存',body:`<div style="text-align:left">
+    <div style="color:var(--sub)">${esc(m.amount||'')} ${Math.round(m.kcal)} kcal${mac}</div>
+    <label>餐次</label><div class="chk">${MT.map(t=>`<label><input type="radio" name="mt" value="${t}" ${t===m.meal_type?'checked':''}>${MI[t]} ${t}</label>`).join('')}</div>
+    <button class="btn adv" onclick="favMeal(${id})">☆ 加入常吃食物</button></div>`,
+    onOk:async()=>{
+      const v=document.querySelector('#dlg-body input[name=mt]:checked').value;
+      if(v!==m.meal_type)await api('meals/'+id,{method:'PUT',body:{meal_type:v}});
+      closeDlg();await render();if(v!==m.meal_type)toast('已改为'+v)}})}
+async function favMeal(id){
+  const m=(dayData&&dayData.meals||[]).find(x=>x.id===id);if(!m)return;
+  try{await api('foods',{method:'POST',body:{name:m.name,amount:m.amount||'',kcal:m.kcal||0,carb:m.carb,protein:m.protein,fat:m.fat}});
+    foods=await api('foods');drawQuick();toast('已加入常吃食物')}
+  catch(e){toast('添加失败：'+e.message,{type:'err'})}}
 function drawChat(){
   const el=$('#chat');if(!el)return;const L=chat[date]||[];
   if(!L.length){el.innerHTML='';return}
@@ -355,7 +457,8 @@ function drawChat(){
     if(p.date!==date)h+=`<div class="warn">⚠ 将记录到 ${p.date}</div>`;
     const inp=(t,j,v)=>`<input type="number" inputmode="numeric" value="${v}" ${m.done?'disabled':''} onchange="chat['${date}'][${i}].p.${t}[${j}].kcal=+this.value">`;
     const mac=(j,x)=>`<div class="mac-edit"><span>碳水</span><input type="number" inputmode="numeric" value="${x.carb??''}" ${m.done?'disabled':''} onchange="chat['${date}'][${i}].p.meals[${j}].carb=+this.value"><span>蛋白</span><input type="number" inputmode="numeric" value="${x.protein??''}" ${m.done?'disabled':''} onchange="chat['${date}'][${i}].p.meals[${j}].protein=+this.value"><span>脂肪</span><input type="number" inputmode="numeric" value="${x.fat??''}" ${m.done?'disabled':''} onchange="chat['${date}'][${i}].p.meals[${j}].fat=+this.value"><em>g</em></div>`;
-    p.meals.forEach((x,j)=>h+=`<div class="row"><div class="n">${MI[x.meal_type]||'🍽'} ${esc(x.name)}<small>${esc(x.meal_type)} ${esc(x.time)} ${esc(x.amount)}</small>${mac(j,x)}</div><div class="k">${inp('meals',j,x.kcal)}</div></div>`);
+    const sel=(j,x)=>`<select class="mt-sel" ${m.done?'disabled':''} onchange="chat['${date}'][${i}].p.meals[${j}].meal_type=this.value">${MT.map(t=>`<option ${t===x.meal_type?'selected':''}>${t}</option>`).join('')}</select>`;
+    p.meals.forEach((x,j)=>h+=`<div class="row"><div class="n">🍽 ${esc(x.name)}<small>${sel(j,x)} ${esc(x.time)} ${esc(x.amount)}</small>${mac(j,x)}</div><div class="k">${inp('meals',j,x.kcal)}</div></div>`);
     p.workouts.forEach((x,j)=>h+=`<div class="row"><div class="n">🏃 ${esc(x.name)}<small>${esc(x.detail)}</small></div><div class="k w">${inp('workouts',j,x.kcal)}</div></div>`);
     p.weights.forEach((x,j)=>h+=`<div class="row"><div class="n">⚖️ 体重</div><div class="k"><input type="number" step="0.1" inputmode="decimal" value="${x.kg}" ${m.done?'disabled':''} onchange="chat['${date}'][${i}].p.weights[${j}].kg=+this.value"> kg</div></div>`);
     p.sleeps.forEach(x=>h+=`<div class="row"><div class="n">${sleepTxt(x)}<small>${esc(x.note)}</small></div></div>`);
@@ -369,7 +472,7 @@ async function fin(i,s){
   const m=chat[date][i];if(m.busy)return;
   m.busy=s;drawChat();
   try{if(s===1)await api('commit',{method:'POST',body:{date:m.p.date,meals:m.p.meals,workouts:m.p.workouts,weights:m.p.weights,sleeps:m.p.sleeps}});
-    m.done=s;if(s===1&&m.p.date!==date)date=m.p.date}catch(e){alert('保存失败：'+e.message)}
+    m.done=s;if(s===1&&m.p.date!==date)date=m.p.date}catch(e){toast('保存失败：'+e.message,{type:'err'})}
   m.busy=0;render()}
 function shrink(f){return new Promise(r=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1024/Math.max(im.width,im.height)),c=document.createElement('canvas');
   c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.8))};im.src=URL.createObjectURL(f)})}
@@ -380,11 +483,19 @@ function drawThumbs(){
   el.innerHTML=imgs.map((u,i)=>`<div class="th"><img src="${u}" alt=""><button onclick="rmImg(${i})" aria-label="删除">✕</button></div>`).join('')}
 function rmImg(i){imgs.splice(i,1);badge()}
 function pickImg(){
-  const m=$('#modal'),ok=$('#dlg-ok');
-  $('#dlg-title').textContent='添加图片';
-  $('#dlg-body').innerHTML='<div class="btns"><button class="btn" onclick="closeDlg();document.getElementById(\'file\').click()">从相册选择</button><button class="btn p" onclick="closeDlg();document.getElementById(\'cam\').click()">拍照</button></div>';
-  ok.style.display='none';
-  m.classList.add('on')}
+  openDlg({title:'添加图片',body:'<div class="btns"><button class="btn" onclick="closeDlg();document.getElementById(\'file\').click()">从相册选择</button><button class="btn p" onclick="closeDlg();document.getElementById(\'cam\').click()">拍照</button></div>'})}
+// 常吃食物快捷栏（仅记录页）：点一下生成一张待确认卡片，无需调用模型
+function drawQuick(){
+  const el=$('#quick');
+  el.classList.toggle('on',view==='day'&&!!foods.length);
+  el.innerHTML=foods.map(f=>`<button onclick="quickAdd(${f.id})">${esc(f.name)}<small>${Math.round(f.kcal)}</small></button>`).join('')}
+function quickAdd(id){
+  const f=foods.find(x=>x.id===id);if(!f)return;
+  const now=new Date(),hm=now.toTimeString().slice(0,5),mt=guessMeal(hm);
+  const L=chat[date]=chat[date]||[];
+  L.push({p:{date,reply:`常吃食物：${f.name}，可调整餐次后确认`,workouts:[],weights:[],sleeps:[],
+    meals:[{time:date===ymd(now)?hm:MTIME[mt],meal_type:mt,name:f.name,amount:f.amount||'',kcal:Math.round(f.kcal),carb:f.carb,protein:f.protein,fat:f.fat}]}});
+  drawChat()}
 $('#file').onchange=async e=>{for(const f of e.target.files)imgs.push(await shrink(f));e.target.value='';badge()};
 $('#cam').onchange=async e=>{for(const f of e.target.files)imgs.push(await shrink(f));e.target.value='';badge()};
 $('#txt').oninput=e=>{e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'};
@@ -401,6 +512,7 @@ async function send(){
   try{const now=new Date();
     const p=await api('parse',{method:'POST',body:{text,images,date,today:ymd(now),now:now.toTimeString().slice(0,5),history},retry:1});
     for(const k of['meals','workouts','weights','sleeps'])if(!Array.isArray(p[k]))p[k]=[];  // 防御：异常结构不让聊天区渲染崩溃
+    p.meals.forEach(x=>{if(!MI[x.meal_type])x.meal_type=guessMeal(x.time)});  // 餐次不在四类内时按时间推断，保证下拉框与保存值一致
     L.pop();L.push({p})}catch(e){L.pop();L.push({err:'出错：'+e.message})}
   $('#send').disabled=false;drawChat()}
 async function renderCal(){
@@ -414,11 +526,12 @@ function drawCal(data){
   let total=0,days=0;
   for(let i=1;i<=n;i++){const k=`${calMonth}-${String(i).padStart(2,'0')}`,v=data[k];
     let net='';
-    if(v&&(v.intake||v.burn)){const d=Math.round(v.intake-(v.base||0)-v.burn);total+=d;days++;net=`<small class="${d<=0?'d':'u'}">${d>0?'+':''}${d}</small>`}
+    // 只有记了饮食的日子才算缺口（只记运动/体重的日子没有摄入数据，算出来会虚高）；今天还没记完，不计入累计
+    if(v&&v.intake){const d=Math.round(v.intake-(v.base||0)-v.burn);if(k<td){total+=d;days++}net=`<small class="${d<=0?'d':'u'}">${d>0?'+':''}${d}</small>`}
     h+=`<button class="${k===td?'t':''} ${v?'has':''}" onclick="date='${k}';go('day')">${i}${net}</button>`}
   h+='</div>';
   if(days){const kg=Math.abs(total)/7700;
-    h+=`<div class="sec" style="margin-top:12px"><em style="margin-left:auto">本月累计${total<=0?'热量缺口':'热量增量'} ${total>0?'+':''}${total} kcal · 约${total<=0?'减重':'增重'} ${kg.toFixed(2)} kg</em></div>`}
+    h+=`<div class="sec" style="margin-top:12px"><em style="margin-left:auto">本月 ${days} 天累计${total<=0?'热量缺口':'热量增量'} ${total>0?'+':''}${total} kcal · 约${total<=0?'减重':'增重'} ${kg.toFixed(2)} kg（不含今天）</em></div>`}
   $('#main').innerHTML=h}
 function rangeBounds(){
   const[a,b]=[rangeStart,rangeEnd].sort();
@@ -485,52 +598,49 @@ function drawTrend(data,s,e){
 function openExport(){
   const[s,e]=rangeBounds();
   const cur=trendMode;
-  $('#dlg-title').textContent='导出数据';
-  $('#dlg-body').innerHTML=`<div style="text-align:left">
+  openDlg({title:'导出数据',ok:'导出',onOk:doExport,body:`<div style="text-align:left">
   <label style="margin-top:0">导出内容</label><div class="chk">`+[['w','体重'],['i','摄入'],['b','运动'],['s','睡眠']].map(([k,l])=>`<label><input type="checkbox" value="${k}" ${k===cur?'checked':''}>${l}</label>`).join('')+`</div>
   <label>开始日期</label><input class="f" id="e-s" type="date" value="${s}">
-  <label>结束日期</label><input class="f" id="e-e" type="date" value="${e}"></div>`;
-  $('#dlg-ok').style.display='';$('#dlg-ok').textContent='导出';$('#dlg-ok').className='btn p';
-  $('#dlg-ok').onclick=doExport;
-  $('#modal').classList.add('on')}
+  <label>结束日期</label><input class="f" id="e-e" type="date" value="${e}"></div>`})}
 async function doExport(){
   const ks=[...document.querySelectorAll('#dlg-body .chk input:checked')].map(x=>x.value);
   const s=$('#e-s').value,e=$('#e-e').value;
-  if(!ks.length)return alert('请至少选择一项');
-  if(!s||!e)return alert('请选择起止日期');
-  const ok=$('#dlg-ok');ok.disabled=true;
+  if(!ks.length)throw new Error('请至少选择一项');
+  if(!s||!e)throw new Error('请选择起止日期');
   try{
     const r=await fetch(`api/export?start=${s}&end=${e}&kinds=${ks.join(',')}`,{headers:{'Authorization':'Bearer '+token}});
     if(!r.ok)throw new Error((await r.text()).slice(0,200));
     const a=document.createElement('a'),u=URL.createObjectURL(await r.blob());
     a.href=u;a.download=`keepfit_${s}_${e}.xlsx`;a.click();URL.revokeObjectURL(u);
     closeDlg();
-  }catch(err){alert('导出失败：'+err.message)}finally{ok.disabled=false}}
+  }catch(err){throw new Error('导出失败：'+err.message)}}
 let goals=[],goalEdit=null;
 async function renderSet(){
-  if(cache.profile&&cache.goals)drawSet(cache.profile,cache.goals);  // 有缓存先秒开
-  const[p,gs]=await Promise.all([api('profile'),api('goals')]);
-  profile=p;goals=gs;drawSet(p,gs)}
+  if(cache.profile&&cache.goals&&cache.foods)drawSet(cache.profile,cache.goals,cache.foods);  // 有缓存先秒开
+  const[p,gs,fs]=await Promise.all([api('profile'),api('goals'),api('foods')]);
+  profile=p;goals=gs;foods=fs;drawSet(p,gs,fs)}
 function ageOf(b){const[y,m]=String(b||'').split('-').map(Number);if(!y||!m)return null;const t=new Date();return t.getFullYear()-y-(t.getMonth()+1<m?1:0)}
 function bmrOf(p,w){const a=ageOf(p.birth);if(!a||!p.height_cm||!w)return null;return Math.round(10*w+6.25*p.height_cm-5*a+(p.sex==='female'?-161:5))}
-let editP=false;
 function bmiOf(p,w){return (p.height_cm&&w)?w/Math.pow(p.height_cm/100,2):null}
 function bmiTag(b){return b==null?'':b<18.5?'偏瘦':b<24?'正常':b<28?'偏胖':'肥胖'}
 function daysBetween(a,b){return Math.round((new Date(b+'T00:00')-new Date(a+'T00:00'))/864e5)}
-function drawSet(p,gs){
-  const w=p.latest_weight,bmr=bmrOf(p,w),bmi=bmiOf(p,w),age=ageOf(p.birth);
+const macTxt=f=>[['碳水',f.carb],['蛋白',f.protein],['脂肪',f.fat]].filter(x=>x[1]!=null).map(([l,v])=>`${l} ${Math.round(v)}g`).join(' ');
+function drawSet(p,gs,fs){
+  const w=p.latest_weight,bmr=bmrOf(p,w),bmi=bmiOf(p,w),age=ageOf(p.birth),td=ymd(new Date());
   const ic=(d)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const I={user:ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 5-6 8-6s7 2 8 6"/>'),scale:ic('<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M12 8v4"/>'),
     ruler:ic('<path d="M4 20L20 4M8 16l2 2M12 12l2 2M16 8l2 2"/>'),flame:ic('<path d="M12 3c3 4 6 6 6 10a6 6 0 01-12 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 2-9z"/>'),
-    bmi:ic('<path d="M4 18a8 8 0 1116 0"/><path d="M12 18l4-6"/>'),target:ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>')};
+    bmi:ic('<path d="M4 18a8 8 0 1116 0"/><path d="M12 18l4-6"/>'),target:ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'),
+    food:ic('<path d="M7 3v8a2 2 0 004 0V3M9 11v10M17 3c-2 1-3 3-3 6s1 4 3 4v8"/>'),lock:ic('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>')};
   const cell=(icon,label,val,sub)=>`<div class="mcell"><div class="lb">${icon}${label}</div><div class="vl">${val}</div>${sub?`<div class="sub">${sub}</div>`:''}</div>`;
+  const wDate=p.latest_weight_date?(p.latest_weight_date===td?'今天':p.latest_weight_date):'';
   let h=`<div class="mcard"><div class="mhead">
     <div class="avatar">${esc((p.name||username||'我').slice(0,1))}</div>
     <div class="mname"><b>${esc(p.name||username||'未命名')}</b><small>${p.sex==='female'?'♀ 女':'♂ 男'}${age!=null?' · '+age+'岁':''}</small><span class="tag">@${esc(username)}</span></div>
-    <button class="mbtn" onclick="editP=true;render()">编辑资料</button></div>
+    <button class="mbtn" onclick="openProfile()">编辑资料</button></div>
     <div class="msec">${I.user}身体指标</div>
     <div class="mgrid">
-      ${cell(I.scale,'当前体重',w!=null?`${w}<small>kg</small>`:'—',w!=null?'更新于 '+ymd(new Date()):'暂无称重记录')}
+      ${cell(I.scale,'当前体重',w!=null?`${w}<small>kg</small>`:'—',w!=null?'更新于 '+wDate:'暂无称重记录')}
       ${cell(I.ruler,'身高',p.height_cm!=null?`${p.height_cm}<small>cm</small>`:'—','')}
       ${cell(I.flame,'基础代谢',bmr!=null?`${bmr}<small>kcal</small>`:'—','')}
       ${cell(I.bmi,'BMI 指数',bmi!=null?`${bmi.toFixed(1)}<span class="badge-ok">${bmiTag(bmi)}</span>`:'—','')}
@@ -543,69 +653,96 @@ function drawSet(p,gs){
     const done=g.start_weight_kg-cur;
     const pct=total>0?Math.max(0,Math.min(100,done/total*100)):0;
     const left=cur-g.target_weight_kg;
-    const days=daysBetween(ymd(new Date()),g.target_date);
+    const days=daysBetween(td,g.target_date),expired=days<0;
     h+=`<div class="gbox ${g.enabled?'on':''}"><div class="gt"><b>${g.target_weight_kg<g.start_weight_kg?'减重':'增重'}目标 ${g.target_weight_kg} kg</b>
-      <span class="st ${g.enabled?'':'off'}">${g.enabled?'进行中':'未启用'}</span></div>
+      <span class="st ${g.enabled?'':'off'}">${g.enabled?'进行中':expired?'已过期':'未启用'}</span></div>
       <div class="gflow"><div>初始<b>${g.start_weight_kg} kg</b></div><span class="ar">→</span><div>当前<b>${cur} kg</b></div><span class="ar">→</span><div>目标<b>${g.target_weight_kg} kg</b></div></div>
       <div class="gbar"><i style="width:${pct}%"></i></div>
       <div class="gmeta"><span>已${done>=0?'减':'增'} ${Math.abs(done).toFixed(1)} kg · 还差 ${Math.abs(left).toFixed(1)} kg</span><b>${Math.round(pct)}% 完成</b></div>
-      <div class="gmeta"><span>目标日期: ${esc(g.target_date)}${days>=0?` (剩余 ${days} 天)`:' (已过期)'}</span><span>创建日期: ${esc(g.created_date)} (起始 ${g.start_weight_kg} kg)</span></div>
-      <div class="ga"><label class="sw" title="启用"><input type="checkbox" ${g.enabled?'checked':''} onchange="toggleGoal(${g.id},this.checked)"><i></i></label><button onclick="openGoal(${g.id})">编辑</button><button class="d" onclick="delGoal(${g.id})">删除</button></div></div>`}
+      <div class="gmeta"><span>目标日期: ${esc(g.target_date)}${expired?' (已过期，已自动停用)':` (剩余 ${days} 天)`}</span><span>创建日期: ${esc(g.created_date)} (起始 ${g.start_weight_kg} kg)</span></div>
+      <div class="ga"><label class="sw" title="${expired?'已过期，修改目标日期后可启用':'启用'}"><input type="checkbox" ${g.enabled?'checked':''} ${expired?'disabled':''} onchange="toggleGoal(${g.id},this.checked)"><i></i></label><button onclick="openGoal(${g.id})">编辑</button><button class="d" onclick="delGoal(${g.id})">删除</button></div></div>`}
   h+=`<button class="gadd" onclick="openGoal()">＋ 新建目标</button></div>`;
-  h+=`<div class="mcard"><div class="btns"><button class="btn" onclick="doLogout()">退出登录</button></div></div>`;
-  if(editP){
-    h+=`<div class="mcard"><div class="msec">${I.user}编辑资料</div>
-    <div class="pinfo">
+  h+=`<div class="mcard"><div class="msec">${I.food}常吃食物<em style="font-style:normal;font-weight:400;font-size:12px;color:var(--sub);margin-left:auto">记录页输入框上方可一键添加</em></div>`;
+  if(!fs.length)h+=`<div class="empty">还没有常吃食物。可以在这里添加，或在记录页点开已保存的饮食选择「加入常吃食物」</div>`;
+  h+=fs.map(f=>`<div class="frow"><div class="n">${esc(f.name)}<small>${esc(f.amount||'')}${f.amount?' · ':''}${Math.round(f.kcal)} kcal${macTxt(f)?' · '+macTxt(f):''}</small></div>
+    <div class="ga"><button onclick="openFood(${f.id})">编辑</button><button class="d" onclick="del('foods',${f.id})">删除</button></div></div>`).join('');
+  h+=`<button class="gadd" onclick="openFood()">＋ 添加常吃食物</button></div>`;
+  h+=`<div class="mcard"><div class="msec">${I.lock}账号</div><div class="btns"><button class="btn" onclick="openPw()">修改密码</button><button class="btn" onclick="doLogout()">退出登录</button></div></div>`;
+  $('#main').innerHTML=h}
+function openProfile(){
+  const p=profile;
+  openDlg({title:'编辑资料',ok:'保存',onOk:saveP,body:`<div class="pinfo" style="text-align:left">
     <div><label>昵称</label><input class="f" id="f-name" value="${esc(p.name||'')}"></div>
     <div><label>性别</label><select class="f" id="f-sex"><option value="male">男</option><option value="female">女</option></select></div>
     <div><label>出生年月</label><input class="f" id="f-birth" type="month" value="${esc(p.birth||'')}"></div>
-    <div><label>身高 (cm)</label><input class="f" id="f-h" type="number" step="0.1" inputmode="decimal" value="${p.height_cm??''}"></div>
-    </div><div class="btns"><button class="btn" onclick="editP=false;render()">取消</button><button class="btn p" onclick="saveP()">保存</button></div></div>`;
-  }
-  $('#main').innerHTML=h;
-  if(editP)$('#f-sex').value=p.sex||'male'}
+    <div><label>身高 (cm)</label><input class="f" id="f-h" type="number" step="0.1" inputmode="decimal" value="${p.height_cm??''}"></div></div>`});
+  $('#f-sex').value=p.sex||'male'}
 async function saveP(){
   const g=i=>$('#f-'+i).value;
-  if(!g('birth')||!g('h'))return alert('请填写出生年月和身高');
-  try{await api('profile',{method:'POST',body:{sex:g('sex'),birth:g('birth'),height_cm:+g('h'),name:g('name')}});
-    editP=false;profile=await api('profile');render()}catch(e){alert('保存失败：'+e.message)}}
+  if(!g('birth')||!g('h'))throw new Error('请填写出生年月和身高');
+  try{await api('profile',{method:'POST',body:{sex:g('sex'),birth:g('birth'),height_cm:+g('h'),name:g('name')}})}
+  catch(e){throw new Error('保存失败：'+e.message)}
+  closeDlg();await render();toast('资料已保存')}
+function openPw(){
+  openDlg({title:'修改密码',ok:'保存',onOk:savePw,body:`<div style="text-align:left">
+    <label style="margin-top:0">原密码</label><input class="f" id="pw-old" type="password" autocomplete="current-password">
+    <label>新密码（至少 6 位）</label><input class="f" id="pw-new" type="password" autocomplete="new-password">
+    <label>再次输入新密码</label><input class="f" id="pw-new2" type="password" autocomplete="new-password"></div>`})}
+async function savePw(){
+  const o=$('#pw-old').value,n=$('#pw-new').value,n2=$('#pw-new2').value;
+  if(!o||!n)throw new Error('请填写原密码和新密码');
+  if(n.length<6)throw new Error('新密码至少 6 位');
+  if(n!==n2)throw new Error('两次输入的新密码不一致');
+  await api('password',{method:'POST',body:{old_password:o,new_password:n}});
+  closeDlg();toast('密码已修改，其他设备需重新登录')}
+function openFood(id){
+  const f=id?foods.find(x=>x.id===id):null;
+  const num=(k,l)=>`<div><label>${l}</label><input class="f" id="fd-${k}" type="number" inputmode="numeric" value="${f&&f[k]!=null?Math.round(f[k]):''}"></div>`;
+  openDlg({title:f?'编辑常吃食物':'添加常吃食物',ok:'保存',body:`<div style="text-align:left">
+    <label style="margin-top:0">名称</label><input class="f" id="fd-name" value="${esc(f?f.name:'')}" placeholder="如：鸡胸肉">
+    <label>份量</label><input class="f" id="fd-amount" value="${esc(f?f.amount||'':'')}" placeholder="如：150g">
+    <label>热量 (kcal)</label><input class="f" id="fd-kcal" type="number" inputmode="numeric" value="${f?Math.round(f.kcal):''}">
+    <div class="fgrid">${num('carb','碳水 g')}${num('protein','蛋白 g')}${num('fat','脂肪 g')}</div></div>`,
+    onOk:async()=>{
+      const v=k=>$('#fd-'+k).value.trim(),n=k=>v(k)===''?null:+v(k);
+      if(!v('name'))throw new Error('请填写名称');
+      if(v('kcal')==='')throw new Error('请填写热量');
+      const body={name:v('name'),amount:v('amount'),kcal:+v('kcal'),carb:n('carb'),protein:n('protein'),fat:n('fat')};
+      if(f)await api('foods/'+f.id,{method:'PUT',body});else await api('foods',{method:'POST',body});
+      closeDlg();await render();toast('已保存')}})}
 function openGoal(id){
   const g=id?goals.find(x=>x.id===id):null;goalEdit=g||null;
   const w=profile.latest_weight;
-  $('#dlg-title').textContent=g?'编辑目标':'创建目标';
-  $('#dlg-body').innerHTML=`<div style="text-align:left"><label>目标体重 (kg)</label><input class="f" id="g-tw" type="number" step="0.1" inputmode="decimal" value="${g?g.target_weight_kg:''}">
+  openDlg({title:g?'编辑目标':'创建目标',ok:'保存',onOk:saveGoal,body:`<div style="text-align:left"><label>目标体重 (kg)</label><input class="f" id="g-tw" type="number" step="0.1" inputmode="decimal" value="${g?g.target_weight_kg:''}">
   <label>目标日期</label><input class="f" id="g-td" type="date" value="${g?g.target_date:''}">
   <label>创建时体重 (kg)</label><input class="f" id="g-sw" type="number" step="0.1" inputmode="decimal" value="${g?g.start_weight_kg:(w??'')}">
   <label>创建日期</label><input class="f" id="g-cd" type="date" value="${g?g.created_date:ymd(new Date())}">
-  <div class="row" style="margin-top:12px;border-top:0"><div class="n">启用此目标<small>启用后每日预算按此目标计算</small></div>
-  <label class="sw"><input type="checkbox" id="g-en" ${g&&g.enabled?'checked':''}><i></i></label></div></div>`;
-  $('#dlg-ok').style.display='';$('#dlg-ok').textContent='保存';$('#dlg-ok').className='btn p';
-  $('#dlg-ok').onclick=saveGoal;
-  $('#modal').classList.add('on')}
+  <div class="row" style="margin-top:12px;border-top:0"><div class="n">启用此目标<small>启用后每日预算按此目标计算；目标日期过后自动停用</small></div>
+  <label class="sw"><input type="checkbox" id="g-en" ${g&&g.enabled?'checked':''}><i></i></label></div></div>`})}
 async function saveGoal(){
   const g=i=>$('#g-'+i).value;
-  if(!g('tw')||!g('td')||!g('sw')||!g('cd'))return alert('请填完整');
+  if(!g('tw')||!g('td')||!g('sw')||!g('cd'))throw new Error('请填完整');
   const body={target_weight_kg:+g('tw'),target_date:g('td'),start_weight_kg:+g('sw'),created_date:g('cd'),enabled:$('#g-en').checked};
-  const ok=$('#dlg-ok');ok.disabled=true;
   try{
     if(goalEdit)await api('goals/'+goalEdit.id,{method:'PUT',body});
     else await api('goals',{method:'POST',body});
-    closeDlg();goals=await api('goals');render();
-  }catch(e){alert('保存失败：'+e.message)}finally{ok.disabled=false}}
+  }catch(e){throw new Error('保存失败：'+e.message)}
+  closeDlg();await render()}
 async function toggleGoal(id,on){
   try{
     if(on)await api('goals/'+id+'/enable',{method:'POST'});
     else await api('goals/'+id,{method:'PUT',body:{...goals.find(x=>x.id===id),enabled:false}});
-    goals=await api('goals');render();
-  }catch(e){alert('操作失败：'+e.message);render()}}
+  }catch(e){toast('操作失败：'+e.message,{type:'err'})}
+  render()}
 function delGoal(id){
-  const m=$('#modal'),ok=$('#dlg-ok');
-  $('#dlg-title').textContent='删除这个目标？';$('#dlg-body').textContent='删除后将无法恢复，确定要继续吗？';
-  ok.style.display='';ok.textContent='删除';ok.className='btn d';
-  m.classList.add('on');
-  ok.onclick=async()=>{ok.disabled=true;try{await api('goals/'+id,{method:'DELETE'});closeDlg();goals=await api('goals');render()}catch(e){alert('删除失败：'+e.message)}finally{ok.disabled=false}}}
+  openDlg({title:'删除这个目标？',body:'删除后将无法恢复，确定要继续吗？',ok:'删除',okCls:'btn d',icon:true,
+    onOk:async()=>{
+      try{await api('goals/'+id,{method:'DELETE'})}catch(e){throw new Error('删除失败：'+e.message)}
+      closeDlg();render()}})}
 async function boot(){
-  try{const p=await api('profile');profile=p;if(!p.height_cm)view='set';render()}
+  try{
+    const[p,fs]=await Promise.all([api('profile'),api('foods').catch(()=>[])]);
+    profile=p;foods=fs;if(!p.height_cm)view='set';render()}
   catch(e){if(token)$('#main').innerHTML=`<div class="card err">无法连接后端：${esc(e.message)}</div>`}}
 if(token)boot();else showLogin();
 </script></body></html>
