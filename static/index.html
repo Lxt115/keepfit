@@ -138,7 +138,58 @@ svg.ch{width:100%;height:auto;margin-top:6px}
 .chk label{display:flex;align-items:center;gap:4px;margin:0;padding:6px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--tx);font-size:14px;cursor:pointer}
 .chk input{accent-color:var(--ac);margin:0}
 .chk label:has(input:checked){border-color:var(--ac);color:var(--ac);background:rgba(16,185,129,.08)}
+/* 我的页 */
+.mcard{background:var(--card);border-radius:20px;padding:16px;margin:12px 0;box-shadow:var(--sh)}
+.mhead{display:flex;align-items:center;gap:12px}
+.avatar{width:56px;height:56px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 4px 12px rgba(16,185,129,.35)}
+.mname{flex:1;min-width:0}
+.mname b{display:block;font-size:18px;line-height:1.3}
+.mname small{display:block;font-size:12px;color:var(--sub);margin-top:2px}
+.mname .tag{display:inline-block;margin-top:4px;font-size:11px;color:var(--ac);background:rgba(16,185,129,.1);border-radius:999px;padding:1px 8px}
+.mbtn{border:1px solid var(--bd);background:var(--bg);border-radius:10px;padding:6px 12px;font-size:13px;color:var(--tx);flex:none}
+.msec{display:flex;align-items:center;gap:6px;font-weight:600;font-size:15px;margin:16px 0 10px}
+.msec svg{width:18px;height:18px;color:var(--ac)}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mcell{border:1px solid var(--bd);border-radius:14px;padding:10px 12px;background:var(--bg)}
+.mcell .lb{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--sub)}
+.mcell .lb svg{width:14px;height:14px}
+.mcell .vl{font-size:20px;font-weight:700;margin-top:4px;line-height:1.2}
+.mcell .vl small{font-size:12px;font-weight:400;color:var(--sub);margin-left:2px}
+.mcell .sub{font-size:11px;color:var(--sub);margin-top:2px}
+.badge-ok{display:inline-block;font-size:11px;color:var(--ac);background:rgba(16,185,129,.12);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:middle;font-weight:500}
+.gbox{border:1px solid var(--bd);border-radius:16px;padding:12px 14px;margin-top:10px;background:var(--bg)}
+.gbox.on{border-color:var(--ac);background:linear-gradient(180deg,var(--card),rgba(16,185,129,.08))}
+.gbox .gt{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gbox .gt b{font-size:15px}
+.gbox .gt .st{font-size:11px;border-radius:999px;padding:2px 8px;background:rgba(16,185,129,.12);color:var(--ac)}
+.gbox .gt .st.off{background:var(--bd);color:var(--sub)}
+.gbox .gflow{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;font-size:12px;color:var(--sub)}
+.gbox .gflow b{display:block;font-size:14px;color:var(--tx);margin-top:2px}
+.gbox .gflow .ar{color:var(--sub);font-size:14px}
+.gbox .gbar{height:6px;border-radius:3px;background:var(--bd);margin-top:10px;overflow:hidden}
+.gbox .gbar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--ac),var(--ac2))}
+.gbox .gmeta{display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;color:var(--sub)}
+.gbox .gmeta b{color:var(--tx);font-weight:600}
+.gbox .ga{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
+.gbox .ga button{border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:4px 12px;font-size:13px;color:var(--sub)}
+.gbox .ga button.d{color:var(--rd)}
+.gadd{width:100%;margin-top:12px;padding:11px;border-radius:14px;border:1px dashed var(--ac);background:rgba(16,185,129,.06);color:var(--ac);font-weight:600;font-size:14px}
+/* 登录页 */
+#login{display:none;position:fixed;inset:0;z-index:100;background:var(--bg);align-items:center;justify-content:center;padding:24px}
+body.login #login{display:flex}
+body.login header,body.login main,body.login #bar,body.login #thumbs,body.login nav{display:none}
+.lbox{width:100%;max-width:340px;background:var(--card);border-radius:22px;padding:26px 22px 20px;box-shadow:var(--sh)}
+.lbox h2{margin:0 0 4px;font-size:20px;text-align:center}
+.lbox p{margin:0 0 18px;font-size:13px;color:var(--sub);text-align:center}
+.lbox .err{min-height:18px;font-size:13px;margin:8px 0 0;text-align:center}
 </style></head><body>
+<div id="login"><div class="lbox">
+ <h2>keepfit</h2><p>登录你的账号</p>
+ <label>用户名</label><input class="f" id="login-user" autocomplete="username">
+ <label>密码</label><input class="f" id="login-pass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+ <div class="err" id="login-err"></div>
+ <div class="btns"><button class="btn p" onclick="doLogin()">登录</button></div>
+</div></div>
 <header><button class="rb" id="prev" onclick="shift(-1)">‹</button><h1 id="title"></h1><button class="rb" id="next" onclick="shift(1)">›</button><button class="rb" id="exp" onclick="openExport()" title="导出" style="display:none"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button></header>
 <main id="main"></main>
 <div id="thumbs"></div>
@@ -184,16 +235,37 @@ function sleepTxt(s){
   }
   return h||'—'}
 const MI={'早餐':'🌅','午餐':'🍱','晚餐':'🌙','加餐':'🍎'};
-let token=localStorage.t||'',date=ymd(new Date()),view='day',imgs=[],chat={},profile={},calMonth=date.slice(0,7),trendMode='w',wMode='d',rangeStart=date.slice(0,7),rangeEnd=date.slice(0,7);
+let token=localStorage.t||'',username=localStorage.u||'',date=ymd(new Date()),view='day',imgs=[],chat={},profile={},calMonth=date.slice(0,7),trendMode='w',wMode='d',rangeStart=date.slice(0,7),rangeEnd=date.slice(0,7);
 const cache={};  // GET 请求缓存：key -> 数据，用于切换标签时秒开
+function showLogin(msg){
+  token='';username='';localStorage.removeItem('t');localStorage.removeItem('u');
+  Object.keys(cache).forEach(k=>delete cache[k]);
+  document.body.classList.add('login');
+  $('#login-err').textContent=msg||'';
+  $('#login-user').value=username;$('#login-pass').value='';
+  setTimeout(()=>$('#login-user').focus(),50)}
+async function doLogin(){
+  const u=$('#login-user').value.trim(),p=$('#login-pass').value;
+  if(!u||!p)return $('#login-err').textContent='请输入用户名和密码';
+  try{
+    const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+    if(!r.ok)throw new Error((await r.text()).slice(0,200));
+    const d=await r.json();
+    token=d.token;username=d.username;localStorage.t=token;localStorage.u=username;
+    document.body.classList.remove('login');
+    await boot();
+  }catch(e){$('#login-err').textContent=e.message}}
+async function doLogout(){
+  try{await api('logout',{method:'POST'})}catch(e){}
+  showLogin()}
 async function api(p,o={}){
   const method=o.method||'GET',key=method==='GET'?p:null;
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),65000);
   let r;
-  try{r=await fetch('api/'+p,{method,headers:{'Content-Type':'application/json','X-Token':token},body:o.body&&JSON.stringify(o.body),signal:ac.signal})}
+  try{r=await fetch('api/'+p,{method,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:o.body&&JSON.stringify(o.body),signal:ac.signal})}
   catch(e){throw new Error(e.name==='AbortError'?'请求超时（65s），请重试':e.message)}
   finally{clearTimeout(tm)}
-  if(r.status===401){token=prompt('访问口令')||'';localStorage.t=token;return api(p,o)}
+  if(r.status===401){showLogin('登录已过期，请重新登录');throw new Error('未登录')}
   if(!r.ok)throw new Error((await r.text()).slice(0,200));
   const data=await r.json();
   if(key)cache[key]=data;  // 写请求后清空缓存，保证数据新鲜
@@ -424,7 +496,7 @@ async function doExport(){
   if(!s||!e)return alert('请选择起止日期');
   const ok=$('#dlg-ok');ok.disabled=true;
   try{
-    const r=await fetch(`api/export?start=${s}&end=${e}&kinds=${ks.join(',')}`,{headers:{'X-Token':token}});
+    const r=await fetch(`api/export?start=${s}&end=${e}&kinds=${ks.join(',')}`,{headers:{'Authorization':'Bearer '+token}});
     if(!r.ok)throw new Error((await r.text()).slice(0,200));
     const a=document.createElement('a'),u=URL.createObjectURL(await r.blob());
     a.href=u;a.download=`keepfit_${s}_${e}.xlsx`;a.click();URL.revokeObjectURL(u);
@@ -438,39 +510,60 @@ async function renderSet(){
 function ageOf(b){const[y,m]=String(b||'').split('-').map(Number);if(!y||!m)return null;const t=new Date();return t.getFullYear()-y-(t.getMonth()+1<m?1:0)}
 function bmrOf(p,w){const a=ageOf(p.birth);if(!a||!p.height_cm||!w)return null;return Math.round(10*w+6.25*p.height_cm-5*a+(p.sex==='female'?-161:5))}
 let editP=false;
+function bmiOf(p,w){return (p.height_cm&&w)?w/Math.pow(p.height_cm/100,2):null}
+function bmiTag(b){return b==null?'':b<18.5?'偏瘦':b<24?'正常':b<28?'偏胖':'肥胖'}
+function daysBetween(a,b){return Math.round((new Date(b+'T00:00')-new Date(a+'T00:00'))/864e5)}
 function drawSet(p,gs){
-  const w=p.latest_weight,bmr=bmrOf(p,w);
-  const ro=(l,v)=>`<div><label>${l}</label><div class="ro">${v}</div></div>`;
-  let h=`<div class="card"><div class="sec">基本信息${editP?'':'<em style="cursor:pointer;color:var(--ac)" onclick="editP=true;render()">编辑</em>'}</div>`;
+  const w=p.latest_weight,bmr=bmrOf(p,w),bmi=bmiOf(p,w),age=ageOf(p.birth);
+  const ic=(d)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const I={user:ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 5-6 8-6s7 2 8 6"/>'),scale:ic('<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M12 8v4"/>'),
+    ruler:ic('<path d="M4 20L20 4M8 16l2 2M12 12l2 2M16 8l2 2"/>'),flame:ic('<path d="M12 3c3 4 6 6 6 10a6 6 0 01-12 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 2-9z"/>'),
+    bmi:ic('<path d="M4 18a8 8 0 1116 0"/><path d="M12 18l4-6"/>'),target:ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>')};
+  const cell=(icon,label,val,sub)=>`<div class="mcell"><div class="lb">${icon}${label}</div><div class="vl">${val}</div>${sub?`<div class="sub">${sub}</div>`:''}</div>`;
+  let h=`<div class="mcard"><div class="mhead">
+    <div class="avatar">${esc((p.name||username||'我').slice(0,1))}</div>
+    <div class="mname"><b>${esc(p.name||username||'未命名')}</b><small>${p.sex==='female'?'♀ 女':'♂ 男'}${age!=null?' · '+age+'岁':''}</small><span class="tag">@${esc(username)}</span></div>
+    <button class="mbtn" onclick="editP=true;render()">编辑资料</button></div>
+    <div class="msec">${I.user}身体指标</div>
+    <div class="mgrid">
+      ${cell(I.scale,'当前体重',w!=null?`${w}<small>kg</small>`:'—',w!=null?'更新于 '+ymd(new Date()):'暂无称重记录')}
+      ${cell(I.ruler,'身高',p.height_cm!=null?`${p.height_cm}<small>cm</small>`:'—','')}
+      ${cell(I.flame,'基础代谢',bmr!=null?`${bmr}<small>kcal</small>`:'—','')}
+      ${cell(I.bmi,'BMI 指数',bmi!=null?`${bmi.toFixed(1)}<span class="badge-ok">${bmiTag(bmi)}</span>`:'—','')}
+    </div></div>`;
+  h+=`<div class="mcard"><div class="msec">${I.target}我的目标<em style="font-style:normal;font-weight:400;font-size:12px;color:var(--sub);margin-left:auto">${gs.filter(g=>g.enabled).length} 个进行中</em></div>`;
+  if(!gs.length)h+=`<div class="empty">还没有目标，点击下方按钮创建</div>`;
+  for(const g of gs){
+    const cur=w!=null?w:g.start_weight_kg;
+    const total=g.start_weight_kg-g.target_weight_kg;
+    const done=g.start_weight_kg-cur;
+    const pct=total>0?Math.max(0,Math.min(100,done/total*100)):0;
+    const left=cur-g.target_weight_kg;
+    const days=daysBetween(ymd(new Date()),g.target_date);
+    h+=`<div class="gbox ${g.enabled?'on':''}"><div class="gt"><b>${g.target_weight_kg<g.start_weight_kg?'减重':'增重'}目标 ${g.target_weight_kg} kg</b>
+      <span class="st ${g.enabled?'':'off'}">${g.enabled?'进行中':'未启用'}</span></div>
+      <div class="gflow"><div>初始<b>${g.start_weight_kg} kg</b></div><span class="ar">→</span><div>当前<b>${cur} kg</b></div><span class="ar">→</span><div>目标<b>${g.target_weight_kg} kg</b></div></div>
+      <div class="gbar"><i style="width:${pct}%"></i></div>
+      <div class="gmeta"><span>已${done>=0?'减':'增'} ${Math.abs(done).toFixed(1)} kg · 还差 ${Math.abs(left).toFixed(1)} kg</span><b>${Math.round(pct)}% 完成</b></div>
+      <div class="gmeta"><span>目标日期: ${esc(g.target_date)}${days>=0?` (剩余 ${days} 天)`:' (已过期)'}</span><span>创建日期: ${esc(g.created_date)} (起始 ${g.start_weight_kg} kg)</span></div>
+      <div class="ga"><label class="sw" title="启用"><input type="checkbox" ${g.enabled?'checked':''} onchange="toggleGoal(${g.id},this.checked)"><i></i></label><button onclick="openGoal(${g.id})">编辑</button><button class="d" onclick="delGoal(${g.id})">删除</button></div></div>`}
+  h+=`<button class="gadd" onclick="openGoal()">＋ 新建目标</button></div>`;
+  h+=`<div class="mcard"><div class="btns"><button class="btn" onclick="doLogout()">退出登录</button></div></div>`;
   if(editP){
-    h+=`<div class="pinfo">
+    h+=`<div class="mcard"><div class="msec">${I.user}编辑资料</div>
+    <div class="pinfo">
+    <div><label>昵称</label><input class="f" id="f-name" value="${esc(p.name||'')}"></div>
     <div><label>性别</label><select class="f" id="f-sex"><option value="male">男</option><option value="female">女</option></select></div>
     <div><label>出生年月</label><input class="f" id="f-birth" type="month" value="${esc(p.birth||'')}"></div>
     <div><label>身高 (cm)</label><input class="f" id="f-h" type="number" step="0.1" inputmode="decimal" value="${p.height_cm??''}"></div>
-    ${ro('体重 (kg)',w!=null?w+' kg':'—')}${ro('日期',ymd(new Date()))}${ro('基础代谢 (kcal)',bmr??'—')}
-    </div><div class="btns"><button class="btn" onclick="editP=false;render()">取消</button><button class="btn p" onclick="saveP()">保存</button></div>`;
-  }else{
-    h+=`<div class="pinfo">
-    ${ro('性别',p.sex==='female'?'女':'男')}${ro('出生年月',esc(p.birth||'—'))}${ro('身高 (cm)',p.height_cm!=null?p.height_cm+' cm':'—')}
-    ${ro('体重 (kg)',w!=null?w+' kg':'—')}${ro('日期',ymd(new Date()))}${ro('基础代谢 (kcal)',bmr??'—')}
-    </div>`;
+    </div><div class="btns"><button class="btn" onclick="editP=false;render()">取消</button><button class="btn p" onclick="saveP()">保存</button></div></div>`;
   }
-  h+=`</div>`;
-  h+=`<div class="card"><div class="sec">我的目标<em>${gs.length} 个</em></div>`;
-  if(!gs.length)h+=`<div class="empty">还没有目标，点击下方按钮创建</div>`;
-  for(const g of gs){
-    h+=`<div class="gcard ${g.enabled?'on':''}"><div class="gh"><b>${g.target_weight_kg} kg<small>目标体重</small></b>
-    <label class="sw" title="启用"><input type="checkbox" ${g.enabled?'checked':''} onchange="toggleGoal(${g.id},this.checked)"><i></i></label></div>
-    <div class="gm"><div><span>目标日期</span> <b>${esc(g.target_date)}</b></div><div><span>创建时体重</span> <b>${g.start_weight_kg} kg</b></div>
-    <div><span>创建日期</span> <b>${esc(g.created_date)}</b></div><div><span>状态</span> <b style="color:${g.enabled?'var(--ac)':'var(--sub)'}">${g.enabled?'已启用':'未启用'}</b></div></div>
-    <div class="ga"><button onclick="openGoal(${g.id})">编辑</button><button class="d" onclick="delGoal(${g.id})">删除</button></div></div>`}
-  h+=`<button class="btn adv" onclick="openGoal()">＋ 创建目标</button></div>`;
   $('#main').innerHTML=h;
   if(editP)$('#f-sex').value=p.sex||'male'}
 async function saveP(){
   const g=i=>$('#f-'+i).value;
   if(!g('birth')||!g('h'))return alert('请填写出生年月和身高');
-  try{await api('profile',{method:'POST',body:{sex:g('sex'),birth:g('birth'),height_cm:+g('h')}});
+  try{await api('profile',{method:'POST',body:{sex:g('sex'),birth:g('birth'),height_cm:+g('h'),name:g('name')}});
     editP=false;profile=await api('profile');render()}catch(e){alert('保存失败：'+e.message)}}
 function openGoal(id){
   const g=id?goals.find(x=>x.id===id):null;goalEdit=g||null;
@@ -507,5 +600,8 @@ function delGoal(id){
   ok.style.display='';ok.textContent='删除';ok.className='btn d';
   m.classList.add('on');
   ok.onclick=async()=>{ok.disabled=true;try{await api('goals/'+id,{method:'DELETE'});closeDlg();goals=await api('goals');render()}catch(e){alert('删除失败：'+e.message)}finally{ok.disabled=false}}}
-api('profile').then(p=>{profile=p;if(!p.height_cm)view='set';render()}).catch(e=>{$('#main').innerHTML=`<div class="card err">无法连接后端：${esc(e.message)}</div>`});
+async function boot(){
+  try{const p=await api('profile');profile=p;if(!p.height_cm)view='set';render()}
+  catch(e){if(token)$('#main').innerHTML=`<div class="card err">无法连接后端：${esc(e.message)}</div>`}}
+if(token)boot();else showLogin();
 </script></body></html>

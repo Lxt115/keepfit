@@ -1,4 +1,4 @@
-import os, json, sqlite3, datetime as dt, time
+import os, json, sqlite3, datetime as dt, time, hashlib, hmac, secrets
 from contextlib import closing
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
@@ -6,9 +6,10 @@ from pydantic import BaseModel
 from openai import OpenAI, APITimeoutError
 
 DB = os.getenv("DB_PATH", "data.db")
-TOKEN = os.getenv("APP_TOKEN", "")
 MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-flash")  # V4.1-Flash, 支持图片
 client = OpenAI(api_key=os.getenv("DEEPSEEK_API_KEY", ""), base_url="https://api.deepseek.com", max_retries=0)
+SESSION_DAYS = 30  # 登录会话有效期（天）
+ADMIN_USER, ADMIN_PASS = "admin", "123456"  # 旧单账号数据归属的默认管理员
 
 
 def db():
@@ -17,17 +18,36 @@ def db():
     return c
 
 
+def hash_pw(pw: str, salt: str = "") -> str:
+    """PBKDF2-SHA256 加盐哈希，返回 salt$hash"""
+    salt = salt or secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 120000).hex()
+    return f"{salt}${h}"
+
+
+def check_pw(pw: str, stored: str) -> bool:
+    try:
+        salt, _ = stored.split("$", 1)
+    except ValueError:
+        return False
+    return hmac.compare_digest(hash_pw(pw, salt), stored)
+
+
 with closing(db()) as c:
     c.executescript("""
-    CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1), sex TEXT, birth TEXT,
-      height_cm REAL);
-    CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, target_weight_kg REAL, target_date TEXT,
+    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL, created_at TEXT);
+    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+      expires_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY, user_id INTEGER, sex TEXT, birth TEXT,
+      height_cm REAL, name TEXT);
+    CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, user_id INTEGER, target_weight_kg REAL, target_date TEXT,
       start_weight_kg REAL, created_date TEXT, enabled INT DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS meals(id INTEGER PRIMARY KEY, date TEXT, time TEXT, meal_type TEXT,
+    CREATE TABLE IF NOT EXISTS meals(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, time TEXT, meal_type TEXT,
       name TEXT, amount TEXT, kcal REAL);
-    CREATE TABLE IF NOT EXISTS workouts(id INTEGER PRIMARY KEY, date TEXT, name TEXT, detail TEXT, kcal REAL);
-    CREATE TABLE IF NOT EXISTS weights(id INTEGER PRIMARY KEY, date TEXT, kg REAL);
-    CREATE TABLE IF NOT EXISTS sleeps(id INTEGER PRIMARY KEY, date TEXT, sleep_time TEXT, wake_time TEXT,
+    CREATE TABLE IF NOT EXISTS workouts(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, name TEXT, detail TEXT, kcal REAL);
+    CREATE TABLE IF NOT EXISTS weights(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, kg REAL);
+    CREATE TABLE IF NOT EXISTS sleeps(id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, sleep_time TEXT, wake_time TEXT,
       nap_sleep_time TEXT, nap_wake_time TEXT, note TEXT);
     CREATE INDEX IF NOT EXISTS i_wt ON weights(date); CREATE INDEX IF NOT EXISTS i_sl ON sleeps(date);
     CREATE INDEX IF NOT EXISTS i_m ON meals(date); CREATE INDEX IF NOT EXISTS i_w ON workouts(date);
@@ -49,20 +69,101 @@ with closing(db()) as c:
     for col in ("carb", "protein", "fat"):  # 兼容旧库，旧记录留空
         if col not in mcols:
             c.execute(f"ALTER TABLE meals ADD COLUMN {col} REAL")
+    # 多用户：旧库补 user_id 列，旧数据统一归属 admin
+    for t in ("profile", "goals", "meals", "workouts", "weights", "sleeps"):
+        if "user_id" not in {r["name"] for r in c.execute(f"PRAGMA table_info({t})")}:
+            c.execute(f"ALTER TABLE {t} ADD COLUMN user_id INTEGER")
+    if "name" not in pcols:
+        c.execute("ALTER TABLE profile ADD COLUMN name TEXT")
+    if not c.execute("SELECT 1 FROM users WHERE username=?", (ADMIN_USER,)).fetchone():
+        c.execute("INSERT INTO users(username,password,created_at) VALUES(?,?,?)",
+                  (ADMIN_USER, hash_pw(ADMIN_PASS), dt.datetime.now().isoformat(timespec="seconds")))
+    admin_id = c.execute("SELECT id FROM users WHERE username=?", (ADMIN_USER,)).fetchone()["id"]
+    for t in ("profile", "goals", "meals", "workouts", "weights", "sleeps"):
+        c.execute(f"UPDATE {t} SET user_id=? WHERE user_id IS NULL", (admin_id,))
+    # profile 改为每用户一行：旧表 id=1 单行结构迁移为按 user_id 唯一（仅首次迁移）
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='ux_profile_user'").fetchone():
+        c.execute("ALTER TABLE profile RENAME TO profile_old")
+        c.execute("""CREATE TABLE profile(id INTEGER PRIMARY KEY, user_id INTEGER UNIQUE, sex TEXT, birth TEXT,
+          height_cm REAL, name TEXT)""")
+        c.execute("INSERT INTO profile(user_id,sex,birth,height_cm,name) SELECT user_id,sex,birth,height_cm,name FROM profile_old")
+        c.execute("DROP TABLE profile_old")
+        c.execute("CREATE UNIQUE INDEX ux_profile_user ON profile(user_id)")
     c.commit()
 
 
-def auth(x_token: str = Header("")):
-    if TOKEN and x_token != TOKEN:
-        raise HTTPException(401, "bad token")
-
-
-app = FastAPI(dependencies=[Depends(auth)])
-
-
-def get_profile():
+def auth(authorization: str = Header("")):
+    """校验 Authorization: Bearer <token>，返回当前用户 id"""
+    token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+    if not token:
+        raise HTTPException(401, "未登录")
     with closing(db()) as c:
-        r = c.execute("SELECT * FROM profile WHERE id=1").fetchone()
+        r = c.execute("SELECT user_id, expires_at FROM sessions WHERE token=?", (token,)).fetchone()
+        if not r or r["expires_at"] < dt.datetime.now().isoformat(timespec="seconds"):
+            raise HTTPException(401, "登录已过期，请重新登录")
+        return r["user_id"]
+
+
+app = FastAPI()
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/login")
+def login(b: LoginIn):
+    with closing(db()) as c:
+        u = c.execute("SELECT * FROM users WHERE username=?", (b.username.strip(),)).fetchone()
+        if not u or not check_pw(b.password, u["password"]):
+            raise HTTPException(401, "用户名或密码错误")
+        token = secrets.token_urlsafe(32)
+        exp = (dt.datetime.now() + dt.timedelta(days=SESSION_DAYS)).isoformat(timespec="seconds")
+        c.execute("INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,?)", (token, u["id"], exp))
+        c.execute("DELETE FROM sessions WHERE expires_at<?", (dt.datetime.now().isoformat(timespec="seconds"),))
+        c.commit()
+    return {"token": token, "username": u["username"]}
+
+
+@app.post("/api/logout")
+def logout(uid: int = Depends(auth), authorization: str = Header("")):
+    token = authorization[7:].strip()
+    with closing(db()) as c:
+        c.execute("DELETE FROM sessions WHERE token=?", (token,))
+        c.commit()
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(uid: int = Depends(auth)):
+    with closing(db()) as c:
+        u = c.execute("SELECT id, username FROM users WHERE id=?", (uid,)).fetchone()
+    return dict(u)
+
+
+class PasswordIn(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@app.post("/api/password")
+def change_password(b: PasswordIn, uid: int = Depends(auth)):
+    if len(b.new_password) < 6:
+        raise HTTPException(400, "新密码至少 6 位")
+    with closing(db()) as c:
+        u = c.execute("SELECT password FROM users WHERE id=?", (uid,)).fetchone()
+        if not check_pw(b.old_password, u["password"]):
+            raise HTTPException(400, "原密码错误")
+        c.execute("UPDATE users SET password=? WHERE id=?", (hash_pw(b.new_password), uid))
+        c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))  # 改密后其他会话失效
+        c.commit()
+    return {"ok": True}
+
+
+def get_profile(uid: int):
+    with closing(db()) as c:
+        r = c.execute("SELECT * FROM profile WHERE user_id=?", (uid,)).fetchone()
     return dict(r) if r else None
 
 
@@ -70,24 +171,27 @@ class Profile(BaseModel):
     sex: str = "male"
     birth: str
     height_cm: float
+    name: str = ""
 
 
 @app.get("/api/profile")
-def profile_get():
-    p = get_profile() or {}
-    p["latest_weight"] = latest_weight()  # 最近一次称重，供基本信息卡片展示
+def profile_get(uid: int = Depends(auth)):
+    p = get_profile(uid) or {}
+    p["latest_weight"] = latest_weight(uid)  # 最近一次称重，供基本信息卡片展示
     return p
 
 
 @app.post("/api/profile")
-def profile_set(p: Profile):
+def profile_set(p: Profile, uid: int = Depends(auth)):
     try:
         dt.date.fromisoformat(p.birth + "-01")
     except ValueError:
         raise HTTPException(400, "出生年月格式应为 YYYY-MM")
     with closing(db()) as c:
-        c.execute("REPLACE INTO profile(id,sex,birth,height_cm) VALUES(1,?,?,?)",
-                  (p.sex, p.birth, p.height_cm))
+        c.execute("""INSERT INTO profile(user_id,sex,birth,height_cm,name) VALUES(?,?,?,?,?)
+            ON CONFLICT(user_id) DO UPDATE SET sex=excluded.sex,birth=excluded.birth,
+            height_cm=excluded.height_cm,name=excluded.name""",
+                  (uid, p.sex, p.birth, p.height_cm, p.name))
         c.commit()
     return {"ok": True}
 
@@ -100,27 +204,27 @@ class Goal(BaseModel):
     enabled: bool = False
 
 
-def get_goal(gid: int):
+def get_goal(uid: int, gid: int):
     with closing(db()) as c:
-        r = c.execute("SELECT * FROM goals WHERE id=?", (gid,)).fetchone()
+        r = c.execute("SELECT * FROM goals WHERE id=? AND user_id=?", (gid, uid)).fetchone()
     return dict(r) if r else None
 
 
-def active_goal():
+def active_goal(uid: int):
     """当前启用的目标（最多一个）"""
     with closing(db()) as c:
-        r = c.execute("SELECT * FROM goals WHERE enabled=1 ORDER BY id DESC LIMIT 1").fetchone()
+        r = c.execute("SELECT * FROM goals WHERE user_id=? AND enabled=1 ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
     return dict(r) if r else None
 
 
 @app.get("/api/goals")
-def goals_list():
+def goals_list(uid: int = Depends(auth)):
     with closing(db()) as c:
-        return [dict(r) for r in c.execute("SELECT * FROM goals ORDER BY id DESC")]
+        return [dict(r) for r in c.execute("SELECT * FROM goals WHERE user_id=? ORDER BY id DESC", (uid,))]
 
 
 @app.post("/api/goals")
-def goal_create(g: Goal):
+def goal_create(g: Goal, uid: int = Depends(auth)):
     try:
         dt.date.fromisoformat(g.target_date)
         dt.date.fromisoformat(g.created_date)
@@ -128,16 +232,16 @@ def goal_create(g: Goal):
         raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
     with closing(db()) as c:
         if g.enabled:
-            c.execute("UPDATE goals SET enabled=0")
-        cur = c.execute("INSERT INTO goals(target_weight_kg,target_date,start_weight_kg,created_date,enabled) VALUES(?,?,?,?,?)",
-                        (g.target_weight_kg, g.target_date, g.start_weight_kg, g.created_date, int(g.enabled)))
+            c.execute("UPDATE goals SET enabled=0 WHERE user_id=?", (uid,))
+        cur = c.execute("INSERT INTO goals(user_id,target_weight_kg,target_date,start_weight_kg,created_date,enabled) VALUES(?,?,?,?,?,?)",
+                        (uid, g.target_weight_kg, g.target_date, g.start_weight_kg, g.created_date, int(g.enabled)))
         c.commit()
         return {"id": cur.lastrowid}
 
 
 @app.put("/api/goals/{gid}")
-def goal_update(gid: int, g: Goal):
-    if not get_goal(gid):
+def goal_update(gid: int, g: Goal, uid: int = Depends(auth)):
+    if not get_goal(uid, gid):
         raise HTTPException(404)
     try:
         dt.date.fromisoformat(g.target_date)
@@ -146,36 +250,36 @@ def goal_update(gid: int, g: Goal):
         raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
     with closing(db()) as c:
         if g.enabled:
-            c.execute("UPDATE goals SET enabled=0")
-        c.execute("UPDATE goals SET target_weight_kg=?,target_date=?,start_weight_kg=?,created_date=?,enabled=? WHERE id=?",
-                  (g.target_weight_kg, g.target_date, g.start_weight_kg, g.created_date, int(g.enabled), gid))
+            c.execute("UPDATE goals SET enabled=0 WHERE user_id=?", (uid,))
+        c.execute("UPDATE goals SET target_weight_kg=?,target_date=?,start_weight_kg=?,created_date=?,enabled=? WHERE id=? AND user_id=?",
+                  (g.target_weight_kg, g.target_date, g.start_weight_kg, g.created_date, int(g.enabled), gid, uid))
         c.commit()
     return {"ok": True}
 
 
 @app.post("/api/goals/{gid}/enable")
-def goal_enable(gid: int):
-    if not get_goal(gid):
+def goal_enable(gid: int, uid: int = Depends(auth)):
+    if not get_goal(uid, gid):
         raise HTTPException(404)
     with closing(db()) as c:
-        c.execute("UPDATE goals SET enabled=0")
-        c.execute("UPDATE goals SET enabled=1 WHERE id=?", (gid,))
+        c.execute("UPDATE goals SET enabled=0 WHERE user_id=?", (uid,))
+        c.execute("UPDATE goals SET enabled=1 WHERE id=? AND user_id=?", (gid, uid))
         c.commit()
     return {"ok": True}
 
 
 @app.delete("/api/goals/{gid}")
-def goal_delete(gid: int):
+def goal_delete(gid: int, uid: int = Depends(auth)):
     with closing(db()) as c:
-        c.execute("DELETE FROM goals WHERE id=?", (gid,))
+        c.execute("DELETE FROM goals WHERE id=? AND user_id=?", (gid, uid))
         c.commit()
     return {"ok": True}
 
 
-def latest_weight():
+def latest_weight(uid: int):
     """最近一次称重（无记录返回 None）"""
     with closing(db()) as c:
-        r = c.execute("SELECT kg FROM weights ORDER BY date DESC, id DESC LIMIT 1").fetchone()
+        r = c.execute("SELECT kg FROM weights WHERE user_id=? ORDER BY date DESC, id DESC LIMIT 1", (uid,)).fetchone()
     return r["kg"] if r else None
 
 
@@ -189,29 +293,29 @@ def age_of(birth: str):
     return t.year - y - (1 if t.month < m else 0)
 
 
-def bmr_value(p=None):
+def bmr_value(uid: int, p=None):
     """基础代谢率：按 Mifflin-St Jeor 公式计算（体重取最近一次称重）"""
-    p = p or get_profile()
+    p = p or get_profile(uid)
     if not p or not p.get("height_cm") or not p.get("birth"):
         return 0
-    weight = latest_weight()
+    weight = latest_weight(uid)
     if weight is None:
         return 0
     age = age_of(p["birth"])
     return 10 * weight + 6.25 * p["height_cm"] - 5 * age + (5 if p["sex"] == "male" else -161)
 
 
-def budget(burn, p=None):
+def budget(uid: int, burn, p=None):
     """基础代谢*1.2(久坐系数,运动单独记) - 为达成启用目标每日需要的热量缺口 + 运动消耗"""
-    p = p or get_profile()
+    p = p or get_profile(uid)
     if not p:
         return {}
-    weight = latest_weight()
-    bmr = bmr_value(p)
+    weight = latest_weight(uid)
+    bmr = bmr_value(uid, p)
     if weight is None or not bmr:
         return {}
     base = bmr * 1.2
-    g = active_goal()
+    g = active_goal(uid)
     if g:
         try:
             days = max((dt.date.fromisoformat(g["target_date"]) - dt.date.today()).days, 1)
@@ -224,12 +328,12 @@ def budget(burn, p=None):
             "budget": round(base - deficit + burn)}
 
 
-def macros(date: str, burn: float = 0):
+def macros(uid: int, date: str, burn: float = 0):
     """当天三大营养素：优先用记录里已存的数值，旧记录缺失时按食物名称规则估算；理想值按体重与预算推算"""
-    p = get_profile() or {}
+    p = get_profile(uid) or {}
     with closing(db()) as c:
-        rows = c.execute("SELECT name,amount,kcal,carb,protein,fat FROM meals WHERE date=? ORDER BY time,id",
-                         (date,)).fetchall()
+        rows = c.execute("SELECT name,amount,kcal,carb,protein,fat FROM meals WHERE user_id=? AND date=? ORDER BY time,id",
+                         (uid, date)).fetchall()
     carb = protein = fat = 0.0
     for r in rows:
         if r["carb"] is not None or r["protein"] is not None or r["fat"] is not None:
@@ -254,8 +358,8 @@ def macros(date: str, burn: float = 0):
         protein += kcal * p_ / 4
         fat += kcal * f_ / 9
     # 理想值：蛋白质按体重 1.6g/kg，脂肪占预算 25%，碳水占剩余热量
-    weight = latest_weight() or 65
-    bud = budget(burn, p).get("budget") or 0
+    weight = latest_weight(uid) or 65
+    bud = budget(uid, burn, p).get("budget") or 0
     ideal_protein = round(weight * 1.6)
     ideal_fat = round(bud * .25 / 9)
     ideal_carb = round(max(bud - ideal_protein * 4 - ideal_fat * 9, 0) / 4)
@@ -264,22 +368,22 @@ def macros(date: str, burn: float = 0):
 
 
 @app.get("/api/macros")
-def get_macros(date: str):
+def get_macros(date: str, uid: int = Depends(auth)):
     with closing(db()) as c:
-        burn = c.execute("SELECT COALESCE(SUM(kcal),0) FROM workouts WHERE date=?", (date,)).fetchone()[0]
-    return macros(date, burn)
+        burn = c.execute("SELECT COALESCE(SUM(kcal),0) FROM workouts WHERE user_id=? AND date=?", (uid, date)).fetchone()[0]
+    return macros(uid, date, burn)
 
 
 @app.get("/api/day")
-def day(date: str):
+def day(date: str, uid: int = Depends(auth)):
     with closing(db()) as c:
-        meals = [dict(r) for r in c.execute("SELECT * FROM meals WHERE date=? ORDER BY time,id", (date,))]
-        works = [dict(r) for r in c.execute("SELECT * FROM workouts WHERE date=? ORDER BY id", (date,))]
-        weights = [dict(r) for r in c.execute("SELECT * FROM weights WHERE date=? ORDER BY id", (date,))]
-        sleeps = [dict(r) for r in c.execute("SELECT * FROM sleeps WHERE date=? ORDER BY id", (date,))]
+        meals = [dict(r) for r in c.execute("SELECT * FROM meals WHERE user_id=? AND date=? ORDER BY time,id", (uid, date))]
+        works = [dict(r) for r in c.execute("SELECT * FROM workouts WHERE user_id=? AND date=? ORDER BY id", (uid, date))]
+        weights = [dict(r) for r in c.execute("SELECT * FROM weights WHERE user_id=? AND date=? ORDER BY id", (uid, date))]
+        sleeps = [dict(r) for r in c.execute("SELECT * FROM sleeps WHERE user_id=? AND date=? ORDER BY id", (uid, date))]
     intake = sum(m["kcal"] or 0 for m in meals)
     burn = sum(w["kcal"] or 0 for w in works)
-    return {"meals": meals, "workouts": works, "weights": weights, "sleeps": sleeps, "intake": round(intake), "burn": round(burn), **budget(burn)}
+    return {"meals": meals, "workouts": works, "weights": weights, "sleeps": sleeps, "intake": round(intake), "burn": round(burn), **budget(uid, burn)}
 
 
 def sleep_minutes(sleep_time, wake_time):
@@ -306,15 +410,15 @@ def row_sleep_minutes(s):
     return sleep_minutes(s["sleep_time"], s["wake_time"]) + sleep_minutes(s["nap_sleep_time"], s["nap_wake_time"])
 
 
-def _day_map(start: str, end: str):
+def _day_map(uid: int, start: str, end: str):
     """返回 [start,end] 区间内每日的摄入/运动/体重/睡眠聚合，供日历与跨月图表共用"""
     with closing(db()) as c:
         rows = c.execute("""SELECT date, SUM(i) i, SUM(b) b FROM (
-            SELECT date, kcal i, 0 b FROM meals WHERE date>=? AND date<=? UNION ALL
-            SELECT date, 0, kcal FROM workouts WHERE date>=? AND date<=?) GROUP BY date""",
-            (start, end, start, end)).fetchall()
-        ws = c.execute("SELECT date, kg FROM weights WHERE date>=? AND date<=? ORDER BY id", (start, end)).fetchall()
-        ss = c.execute("SELECT date, sleep_time, wake_time, nap_sleep_time, nap_wake_time FROM sleeps WHERE date>=? AND date<=? ORDER BY id", (start, end)).fetchall()
+            SELECT date, kcal i, 0 b FROM meals WHERE user_id=? AND date>=? AND date<=? UNION ALL
+            SELECT date, 0, kcal FROM workouts WHERE user_id=? AND date>=? AND date<=?) GROUP BY date""",
+            (uid, start, end, uid, start, end)).fetchall()
+        ws = c.execute("SELECT date, kg FROM weights WHERE user_id=? AND date>=? AND date<=? ORDER BY id", (uid, start, end)).fetchall()
+        ss = c.execute("SELECT date, sleep_time, wake_time, nap_sleep_time, nap_wake_time FROM sleeps WHERE user_id=? AND date>=? AND date<=? ORDER BY id", (uid, start, end)).fetchall()
     out = {r["date"]: {"intake": round(r["i"] or 0), "burn": round(r["b"] or 0), "weight": None, "sleep": None} for r in rows}
     for w in ws:  # 同一天多次称重取最后一次
         out.setdefault(w["date"], {"intake": 0, "burn": 0, "weight": None, "sleep": None})["weight"] = w["kg"]
@@ -323,7 +427,7 @@ def _day_map(start: str, end: str):
         if m:
             d = out.setdefault(s["date"], {"intake": 0, "burn": 0, "weight": None, "sleep": None})
             d["sleep"] = (d["sleep"] or 0) + m
-    base = round(bmr_value() * 1.2)  # 基础代谢*1.2(久坐系数)，与记录页预算口径一致
+    base = round(bmr_value(uid) * 1.2)  # 基础代谢*1.2(久坐系数)，与记录页预算口径一致
     for v in out.values():
         v.setdefault("weight", None)
         v.setdefault("sleep", None)
@@ -340,15 +444,15 @@ def _month_bounds(month: str):
 
 
 @app.get("/api/weeks")
-def weeks(month: str):  # YYYY-MM，返回该月覆盖到的各周（周一至周日）平均体重
+def weeks(month: str, uid: int = Depends(auth)):  # YYYY-MM，返回该月覆盖到的各周（周一至周日）平均体重
     y, m = int(month[:4]), int(month[5:7])
     first = dt.date(y, m, 1)
     last = (first + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
     start = first - dt.timedelta(days=first.weekday())  # 回退到周一
     end = last + dt.timedelta(days=6 - last.weekday())  # 前进到周日
     with closing(db()) as c:
-        rows = c.execute("SELECT date, kg FROM weights WHERE date>=? AND date<=? ORDER BY date, id",
-                         (start.isoformat(), end.isoformat())).fetchall()
+        rows = c.execute("SELECT date, kg FROM weights WHERE user_id=? AND date>=? AND date<=? ORDER BY date, id",
+                         (uid, start.isoformat(), end.isoformat())).fetchall()
     by_day = {}  # 同一天多次称重取最后一次
     for r in rows:
         by_day[r["date"]] = r["kg"]
@@ -364,18 +468,18 @@ def weeks(month: str):  # YYYY-MM，返回该月覆盖到的各周（周一至�
 
 
 @app.get("/api/month")
-def month(month: str):  # YYYY-MM
+def month(month: str, uid: int = Depends(auth)):  # YYYY-MM
     start, end = _month_bounds(month)
-    return _day_map(start, end)
+    return _day_map(uid, start, end)
 
 
 @app.get("/api/range")
-def range_data(start: str, end: str):  # YYYY-MM-DD，跨月区间
-    return _day_map(start, end)
+def range_data(start: str, end: str, uid: int = Depends(auth)):  # YYYY-MM-DD，跨月区间
+    return _day_map(uid, start, end)
 
 
 @app.get("/api/export")
-def export(start: str, end: str, kinds: str):  # kinds: 逗号分隔 w,i,b,s
+def export(start: str, end: str, kinds: str, uid: int = Depends(auth)):  # kinds: 逗号分隔 w,i,b,s
     """导出区间内所选指标为 Excel，每个指标一个子表"""
     from io import BytesIO
     from urllib.parse import quote
@@ -392,14 +496,14 @@ def export(start: str, end: str, kinds: str):  # kinds: 逗号分隔 w,i,b,s
     if not ks:
         raise HTTPException(400, "请至少选择一项")
     with closing(db()) as c:
-        ws = c.execute("SELECT date, kg FROM weights WHERE date>=? AND date<=? ORDER BY date, id",
-                       (start, end)).fetchall()
-        ms = c.execute("SELECT date, time, meal_type, name, amount, kcal, carb, protein, fat FROM meals WHERE date>=? AND date<=? ORDER BY date, time, id",
-                       (start, end)).fetchall()
-        wo = c.execute("SELECT date, name, detail, kcal FROM workouts WHERE date>=? AND date<=? ORDER BY date, id",
-                       (start, end)).fetchall()
-        sl = c.execute("SELECT * FROM sleeps WHERE date>=? AND date<=? ORDER BY date, id",
-                       (start, end)).fetchall()
+        ws = c.execute("SELECT date, kg FROM weights WHERE user_id=? AND date>=? AND date<=? ORDER BY date, id",
+                       (uid, start, end)).fetchall()
+        ms = c.execute("SELECT date, time, meal_type, name, amount, kcal, carb, protein, fat FROM meals WHERE user_id=? AND date>=? AND date<=? ORDER BY date, time, id",
+                       (uid, start, end)).fetchall()
+        wo = c.execute("SELECT date, name, detail, kcal FROM workouts WHERE user_id=? AND date>=? AND date<=? ORDER BY date, id",
+                       (uid, start, end)).fetchall()
+        sl = c.execute("SELECT * FROM sleeps WHERE user_id=? AND date>=? AND date<=? ORDER BY date, id",
+                       (uid, start, end)).fetchall()
     wb = Workbook()
     wb.remove(wb.active)
     if "w" in ks:
@@ -435,11 +539,11 @@ def export(start: str, end: str, kinds: str):  # kinds: 逗号分隔 w,i,b,s
 
 
 @app.delete("/api/{kind}/{id}")
-def delete(kind: str, id: int):
+def delete(kind: str, id: int, uid: int = Depends(auth)):
     if kind not in ("meals", "workouts", "weights", "sleeps"):
         raise HTTPException(404)
     with closing(db()) as c:
-        c.execute(f"DELETE FROM {kind} WHERE id=?", (id,))
+        c.execute(f"DELETE FROM {kind} WHERE id=? AND user_id=?", (id, uid))
         c.commit()
     return {"ok": True}
 
@@ -475,10 +579,11 @@ class ParseIn(BaseModel):
     history: list[dict] = []  # 本会话已发生的多轮对话：[{"role":"user|assistant","content":"..."}]
 
 
-def meal_history(days: int = 7) -> str:
+def meal_history(uid: int, days: int = 7) -> str:
     """最近若干天的饮食记录，供模型处理“和昨天吃的一样”等引用"""
     with closing(db()) as c:
-        rows = c.execute("SELECT date,time,meal_type,name,amount,kcal FROM meals ORDER BY date DESC,time,id").fetchall()
+        rows = c.execute("SELECT date,time,meal_type,name,amount,kcal FROM meals WHERE user_id=? ORDER BY date DESC,time,id",
+                         (uid,)).fetchall()
     by_date = {}
     for r in rows:
         by_date.setdefault(r["date"], []).append(r)
@@ -512,9 +617,9 @@ def call_model(msgs):
 
 
 @app.post("/api/parse")
-def parse(b: ParseIn):
-    sys = SYSTEM.format(today=b.today, now=b.now, date=b.date, weight=latest_weight() or 65,
-                        history=meal_history() if needs_history(b.text) else "（本次未引用历史记录）")
+def parse(b: ParseIn, uid: int = Depends(auth)):
+    sys = SYSTEM.format(today=b.today, now=b.now, date=b.date, weight=latest_weight(uid) or 65,
+                        history=meal_history(uid) if needs_history(b.text) else "（本次未引用历史记录）")
     content = [{"type": "text", "text": b.text or "（见图片）"}]
     content += [{"type": "image_url", "image_url": {"url": u}} for u in b.images]
     msgs = [{"role": "system", "content": sys}]
@@ -542,11 +647,11 @@ class SummaryIn(BaseModel):
     date: str
 
 
-def day_meals_text(date: str) -> str:
+def day_meals_text(uid: int, date: str) -> str:
     """把某天的饮食记录拼成一行文本，供综合建议使用"""
     with closing(db()) as c:
-        rows = c.execute("SELECT time,meal_type,name,amount,kcal FROM meals WHERE date=? ORDER BY time,id",
-                         (date,)).fetchall()
+        rows = c.execute("SELECT time,meal_type,name,amount,kcal FROM meals WHERE user_id=? AND date=? ORDER BY time,id",
+                         (uid, date)).fetchall()
     if not rows:
         return "（无记录）"
     return "；".join(f'{r["meal_type"]} {r["name"]} {r["amount"] or ""} {round(r["kcal"] or 0)}kcal'.replace("  ", " ").strip()
@@ -571,22 +676,22 @@ SUMMARY_SYSTEM = """你是减脂顾问。根据用户当天的饮食记录与营
 
 
 @app.post("/api/summary")
-def summary(b: SummaryIn):
-    p = get_profile() or {}
+def summary(b: SummaryIn, uid: int = Depends(auth)):
+    p = get_profile(uid) or {}
     with closing(db()) as c:
-        intake = c.execute("SELECT COALESCE(SUM(kcal),0) FROM meals WHERE date=?", (b.date,)).fetchone()[0]
-        burn = c.execute("SELECT COALESCE(SUM(kcal),0) FROM workouts WHERE date=?", (b.date,)).fetchone()[0]
+        intake = c.execute("SELECT COALESCE(SUM(kcal),0) FROM meals WHERE user_id=? AND date=?", (uid, b.date)).fetchone()[0]
+        burn = c.execute("SELECT COALESCE(SUM(kcal),0) FROM workouts WHERE user_id=? AND date=?", (uid, b.date)).fetchone()[0]
     if not intake:
         raise HTTPException(400, "当天还没有饮食记录")
-    m = macros(b.date, burn)
-    g = active_goal() or {}
+    m = macros(uid, b.date, burn)
+    g = active_goal(uid) or {}
     sys = SUMMARY_SYSTEM.format(
         sex="女" if p.get("sex") == "female" else "男", age=age_of(p.get("birth")) or "-",
-        weight=latest_weight() or "-", target=g.get("target_weight_kg", "-"),
-        budget=budget(burn).get("budget", "-"), intake=round(intake), burn=round(burn),
+        weight=latest_weight(uid) or "-", target=g.get("target_weight_kg", "-"),
+        budget=budget(uid, burn).get("budget", "-"), intake=round(intake), burn=round(burn),
         carb=m["carb"], protein=m["protein"], fat=m["fat"],
         ideal_carb=m["ideal"]["carb"], ideal_protein=m["ideal"]["protein"], ideal_fat=m["ideal"]["fat"],
-        meals=day_meals_text(b.date))
+        meals=day_meals_text(uid, b.date))
     try:
         r = call_model([{"role": "system", "content": sys},
                         {"role": "user", "content": f"请给出 {b.date} 的综合建议"}])
@@ -611,21 +716,21 @@ class Commit(BaseModel):
 
 
 @app.post("/api/commit")
-def commit(b: Commit):
+def commit(b: Commit, uid: int = Depends(auth)):
     with closing(db()) as c:
         for m in b.meals:
-            c.execute("INSERT INTO meals(date,time,meal_type,name,amount,kcal,carb,protein,fat) VALUES(?,?,?,?,?,?,?,?,?)",
-                      (b.date, m.get("time"), m.get("meal_type"), m.get("name"), m.get("amount"), m.get("kcal", 0),
+            c.execute("INSERT INTO meals(user_id,date,time,meal_type,name,amount,kcal,carb,protein,fat) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (uid, b.date, m.get("time"), m.get("meal_type"), m.get("name"), m.get("amount"), m.get("kcal", 0),
                        m.get("carb"), m.get("protein"), m.get("fat")))
         for w in b.workouts:
-            c.execute("INSERT INTO workouts(date,name,detail,kcal) VALUES(?,?,?,?)",
-                      (b.date, w.get("name"), w.get("detail"), w.get("kcal", 0)))
+            c.execute("INSERT INTO workouts(user_id,date,name,detail,kcal) VALUES(?,?,?,?,?)",
+                      (uid, b.date, w.get("name"), w.get("detail"), w.get("kcal", 0)))
         for w in b.weights:
             if w.get("kg"):
-                c.execute("INSERT INTO weights(date,kg) VALUES(?,?)", (b.date, w["kg"]))
+                c.execute("INSERT INTO weights(user_id,date,kg) VALUES(?,?,?)", (uid, b.date, w["kg"]))
         for x in b.sleeps:
-            c.execute("INSERT INTO sleeps(date,sleep_time,wake_time,nap_sleep_time,nap_wake_time,note) VALUES(?,?,?,?,?,?)",
-                      (b.date, x.get("sleep_time"), x.get("wake_time"),
+            c.execute("INSERT INTO sleeps(user_id,date,sleep_time,wake_time,nap_sleep_time,nap_wake_time,note) VALUES(?,?,?,?,?,?,?)",
+                      (uid, b.date, x.get("sleep_time"), x.get("wake_time"),
                        x.get("nap_sleep_time"), x.get("nap_wake_time"), x.get("note")))
         c.commit()
     return {"ok": True}
