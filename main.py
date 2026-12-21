@@ -369,6 +369,11 @@ def month(month: str):  # YYYY-MM
     return _day_map(start, end)
 
 
+@app.get("/api/range")
+def range_data(start: str, end: str):  # YYYY-MM-DD，跨月区间
+    return _day_map(start, end)
+
+
 @app.get("/api/export")
 def export(start: str, end: str, kinds: str):  # kinds: 逗号分隔 w,i,b,s
     """导出区间内所选指标为 Excel，每个指标一个子表"""
