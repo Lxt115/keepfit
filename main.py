@@ -598,9 +598,9 @@ def export(start: str, end: str, kinds: str, uid: int = Depends(auth)):  # kinds
             sh.column_dimensions[col[0].column_letter].width = max(10, min(40, max(len(str(x.value or "")) for x in col) * 2 + 2))
     buf = BytesIO()
     wb.save(buf)
-    name = f"keepfit_{start}_{end}.xlsx"
+    name = f"饮食运动记录_{start}_{end}.xlsx"
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f"attachment; filename=keepfit.xlsx; filename*=UTF-8''{quote(name)}"})
+                    headers={"Content-Disposition": f"attachment; filename=export.xlsx; filename*=UTF-8''{quote(name)}"})
 
 
 MEAL_TYPES = ("早餐", "午餐", "晚餐", "加餐")
