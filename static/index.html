@@ -194,7 +194,29 @@ header h1 .today{color:var(--ac);font-weight:600}
 #quick::-webkit-scrollbar{display:none}
 #quick.on{display:flex}
 #quick button{flex:none;border:1px solid var(--bd);background:var(--card);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--tx);box-shadow:var(--sh);white-space:nowrap}
-#quick button small{color:var(--sub);margin-left:4px;font-size:11px}
+#quick button.all{color:var(--ac);border-color:rgba(16,185,129,.35);font-weight:600}
+/* 底部弹出面板：常吃食物的份量、全部食物 */
+#sheet{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.4)}
+#sheet.on{display:flex}
+.sh{width:100%;max-width:560px;max-height:85vh;overflow-y:auto;background:var(--card);border-radius:22px 22px 0 0;padding:18px 18px calc(16px + env(safe-area-inset-bottom));animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(40%);opacity:0}to{transform:none;opacity:1}}
+.sh-hd{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.sh-hd b{font-size:17px;min-width:0}.sh-hd span{font-size:12px;color:var(--sub);text-align:right}
+.qty{display:flex;align-items:center;justify-content:center;gap:14px;margin:18px 0 12px}
+.qty button{width:44px;height:44px;border-radius:50%;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:22px;line-height:1;flex:none}
+.qty label{display:flex;align-items:baseline;gap:4px;margin:0;font-size:15px}
+.qty input{width:96px;border:0;border-bottom:2px solid var(--ac);border-radius:0;background:none;color:var(--tx);text-align:center;font:inherit;font-size:28px;font-weight:700;padding:0;outline:0;-moz-appearance:textfield}
+.qty input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.qch{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.qch button{border:1px solid var(--bd);background:var(--bg);color:var(--tx);border-radius:999px;padding:6px 12px;font-size:13px}
+.qch button.on{border-color:var(--ac);color:var(--ac);background:rgba(16,185,129,.08);font-weight:600}
+.qres{text-align:center;margin:14px 0 12px;font-size:13px;color:var(--sub)}
+.qres b{font-size:20px;color:var(--ac);margin-right:8px}
+.sh .chk{flex-wrap:nowrap;gap:6px}.sh .chk input{display:none}.sh .chk label{padding:6px 10px;white-space:nowrap}
+.sh .btns{margin-top:14px}.sh .btn:disabled{opacity:.6}
+.fl{margin-top:8px;height:50vh;overflow-y:auto}
+.fl button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:11px 0;border:0;border-bottom:1px solid var(--bd);background:none;color:var(--tx);font:inherit;text-align:left}
+.fl button small{color:var(--sub);font-size:12px;flex:none}
 .frow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--bd)}
 .frow:first-of-type{border-top:0}
 .frow .n{min-width:0}.frow .n small{display:block;color:var(--sub);font-size:12px}
@@ -263,6 +285,7 @@ body.login header,body.login main,body.login #bar,body.login #thumbs,body.login 
   <div class="btns"><button class="btn" onclick="closeDlg()">取消</button><button class="btn p" id="dlg-ok">确定</button></div>
  </div>
 </div>
+<div id="sheet" onclick="if(event.target===this)closeSheet()"><div class="sh" id="sheet-body"></div></div>
 <div id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);
@@ -407,7 +430,7 @@ function drawDay(d){
   for(const t of MT){
     const L=d.meals.filter(m=>m.meal_type===t);if(!L.length)continue;
     h+=`<div class="grp">${MI[t]} ${t} · ${Math.round(L.reduce((a,m)=>a+m.kcal,0))} kcal</div>`+L.map(m=>{const on=favs.has(foodKey(m));
-      return `<div class="row"><div class="n tap" onclick="editMeal(${m.id})">${esc(m.name)}<span class="ed">✎</span><small>${esc(m.time)} ${esc(m.amount)}</small></div><div class="k"><button class="fav ${on?'on':''}" data-id="${m.id}" title="${on?'已是常吃食物，点击移出':'加入常吃食物'}" onclick="toggleFav(${m.id})">${on?'★':'☆'}</button>${Math.round(m.kcal)}<button class="x" aria-label="删除" onclick="del('meals',${m.id})">✕</button></div></div>`}).join('')}
+      return `<div class="row"><div class="n tap" onclick="editMeal(${m.id})">${esc(m.name)}<span class="ed">✎</span><small>${esc(m.time)} ${esc(m.amount)}</small>${macTxt(m)?`<small>${macTxt(m)}</small>`:''}</div><div class="k"><button class="fav ${on?'on':''}" data-id="${m.id}" title="${on?'已是常吃食物，点击移出':'加入常吃食物'}" onclick="toggleFav(${m.id})">${on?'★':'☆'}</button>${Math.round(m.kcal)}<button class="x" aria-label="删除" onclick="del('meals',${m.id})">✕</button></div></div>`}).join('')}
   h+=`</div></div><div class="card ${fd('work',!d.workouts.length)}" data-k="work"><div class="sec tap" onclick="fold(this)">运动<em>${d.burn} kcal<span class="ar">▾</span></em></div><div class="body">`;
   h+=d.workouts.map(w=>`<div class="row"><div class="n">${esc(w.name)}<small>${esc(w.detail)}</small></div><div class="k w">-${Math.round(w.kcal)}<button class="x" aria-label="删除" onclick="del('workouts',${w.id})">✕</button></div></div>`).join('')||`<div class="empty">还没有记录</div>`;
   h+=`</div></div><div class="card"><div class="sec">综合建议</div><div id="sadv"></div><button class="btn adv" onclick="summary()">📊 生成综合建议</button></div><div id="chat"></div>`;
@@ -440,13 +463,15 @@ async function del(k,id){
     const r=await api(k+'/'+id,{method:'DELETE'});
     await render();
     toast('已删除',{action:'撤销',onAction:()=>undoDel(k,r.row)});
+    if(k==='meals')refreshFoods();
   }catch(e){toast('删除失败：'+e.message,{type:'err'})}}
 async function undoDel(k,row){
   if(!row)return;
   try{
-    if(k==='foods')await api('foods',{method:'POST',body:row});
+    if(k==='foods')await api('foods',{method:'POST',body:{...row,restore:true}});
     else await api('commit',{method:'POST',body:{date:row.date,[k]:[row]}});
     await render();toast('已恢复');
+    if(k==='meals')refreshFoods();
   }catch(e){toast('恢复失败：'+e.message,{type:'err'})}}
 // 点开已保存的饮食：修改餐次
 function editMeal(id){
@@ -459,19 +484,19 @@ function editMeal(id){
       const v=document.querySelector('#dlg-body input[name=mt]:checked').value;
       if(v!==m.meal_type)await api('meals/'+id,{method:'PUT',body:{meal_type:v}});
       closeDlg();await render();if(v!==m.meal_type)toast('已改为'+v)}})}
-// 常吃食物判重与后端一致：名称 + 份量
-const foodKey=x=>String(x.name||'').trim()+'|'+String(x.amount||'').trim();
+// 常吃食物判重与后端一致：只看名称（份量只是换算基准）
+const foodKey=x=>String(x.name||'').trim();
 // 饮食行右侧的星标：未收藏则加入常吃食物，已收藏则移出（可撤销）
 let favBusy=false;
 async function toggleFav(id){
   const m=(dayData&&dayData.meals||[]).find(x=>x.id===id);if(!m||favBusy)return;
-  const f=foods.find(x=>foodKey(x)===foodKey(m));
+  const same=foods.filter(x=>foodKey(x)===foodKey(m)),f=same.find(x=>(x.amount||'')===(m.amount||''))||same[0];
   favBusy=true;
   try{
     if(f){
       const r=await api('foods/'+f.id,{method:'DELETE'});
       await reloadFoods();
-      toast('已移出常吃食物',{action:'撤销',onAction:()=>addFood(r.row,'已恢复')});
+      toast(same.length>1?`已移出，还有 ${same.length-1} 条同名的`:'已移出常吃食物',{action:'撤销',onAction:()=>addFood({...r.row,restore:true},'已恢复')});
     }else await addFood({name:m.name,amount:m.amount||'',kcal:m.kcal||0,carb:m.carb,protein:m.protein,fat:m.fat},'已加入常吃食物');
   }catch(e){toast('操作失败：'+e.message,{type:'err'})}
   favBusy=false}
@@ -511,7 +536,7 @@ async function fin(i,s){
   const m=chat[date][i];if(m.busy)return;
   m.busy=s;drawChat();
   try{if(s===1)await api('commit',{method:'POST',body:{date:m.p.date,meals:m.p.meals,workouts:m.p.workouts,weights:m.p.weights,sleeps:m.p.sleeps}});
-    m.done=s;if(s===1&&m.p.date!==date)date=m.p.date}catch(e){toast('保存失败：'+e.message,{type:'err'})}
+    m.done=s;if(s===1&&m.p.meals.length)refreshFoods();if(s===1&&m.p.date!==date)date=m.p.date}catch(e){toast('保存失败：'+e.message,{type:'err'})}
   m.busy=0;render()}
 function shrink(f){return new Promise(r=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1024/Math.max(im.width,im.height)),c=document.createElement('canvas');
   c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.8))};im.src=URL.createObjectURL(f)})}
@@ -521,20 +546,86 @@ function drawThumbs(){
   el.classList.toggle('on',!!imgs.length);
   el.innerHTML=imgs.map((u,i)=>`<div class="th"><img src="${u}" alt=""><button onclick="rmImg(${i})" aria-label="删除">✕</button></div>`).join('')}
 function rmImg(i){imgs.splice(i,1);badge()}
+// iOS 选文件时必弹系统菜单（照片图库/拍照/选取文件），网页无法跳过，且已包含拍照：直接用系统菜单，不再叠加自己的弹窗
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);  // 后者为 iPadOS
 function pickImg(){
+  if(isIOS)return $('#file').click();
   openDlg({title:'添加图片',body:'<div class="btns"><button class="btn" onclick="closeDlg();document.getElementById(\'file\').click()">从相册选择</button><button class="btn p" onclick="closeDlg();document.getElementById(\'cam\').click()">拍照</button></div>'})}
-// 常吃食物快捷栏（仅记录页）：点一下生成一张待确认卡片，无需调用模型
+// 常吃食物快捷栏（仅记录页）：最近吃过的 8 个，其余在“全部”里；点一下选份量
 function drawQuick(){
   const el=$('#quick');
   el.classList.toggle('on',view==='day'&&!!foods.length);
-  el.innerHTML=foods.map(f=>`<button onclick="quickAdd(${f.id})">${esc(f.name)}<small>${Math.round(f.kcal)}</small></button>`).join('')}
-function quickAdd(id){
+  el.innerHTML=`<button class="all" onclick="openFoods()">全部</button>`+foods.slice(0,8).map(f=>`<button onclick="openPortion(${f.id})">${esc(f.name)}</button>`).join('')}
+function openSheet(h){$('#sheet-body').innerHTML=h;$('#sheet').classList.add('on')}
+function closeSheet(){$('#sheet').classList.remove('on')}
+function openFoods(){
+  openSheet(`<div class="sh-hd"><b>常吃食物</b><span>共 ${foods.length} 个</span></div>
+    <input class="f" style="margin-top:12px" type="search" placeholder="搜索名称" oninput="drawFoods(this.value)"><div class="fl" id="fl"></div>`);
+  drawFoods('')}
+function drawFoods(q){
+  q=q.trim().toLowerCase();
+  $('#fl').innerHTML=foods.filter(f=>f.name.toLowerCase().includes(q)).map(f=>`<button onclick="openPortion(${f.id})"><span>${esc(f.name)}</span><small>${esc(f.amount||'1 份')} · ${Math.round(f.kcal)} kcal</small></button>`).join('')||'<div class="empty">没有找到</div>'}
+// ---- 份量换算：食物保存的份量是基准（如 100g），记录时按实际份量等比换算；与小程序 utils/portion.js 同一套规则 ----
+const r2=v=>Math.round(v*100)/100;
+// "150g" / "1 份" / "约2片（60g）" -> {n,sp,unit}；没有“数字+单位”时返回 null
+function parseAmt(s){
+  const m=/^\s*(?:大约|约)?\s*(\d+(?:\.\d+)?)(\s*)([A-Za-z]+|[\u4e00-\u9fff]+?)\s*(?:左右)?\s*(?:[（(，,].*)?$/.exec(String(s||''));
+  return m&&+m[1]>0?{n:+m[1],sp:m[2],unit:m[3]}:null}
+// 食物的份量信息：n 基准数量、unit 单位、step 加减步长、last 上次吃的量（没有或单位不同为 null）
+function portionOf(f){
+  const p=parseAmt(f.amount),{n,sp,unit}=p||{n:1,sp:' ',unit:'份'};  // 解析不了的按“几份”算
+  const step=/^(g|ml|克|毫升)$/i.test(unit)?(n<20?1:10):/^(kg|l|千克|公斤|斤|升)$/i.test(unit)?.1:.5;
+  let last=null;
+  if(f.last_used){
+    const a=String(f.last_amount||'').trim(),q=parseAmt(a);
+    if(a===String(f.amount||'').trim())last=n;
+    else if(q&&q.unit.toLowerCase()===unit.toLowerCase())last=q.n}
+  return{n,sp,unit,step,last,parsed:!!p}}
+// 快捷量：基准的 0.5/1/1.5/2 倍，加上上次吃的量
+function qtyChips(po){
+  const s=new Set([.5,1,1.5,2].map(k=>r2(po.n*k)));if(po.last)s.add(po.last);
+  return[...s].sort((a,b)=>a-b)}
+function fmtAmt(f,po,v){
+  if(v===po.n)return f.amount||'1 份';
+  return po.parsed?`${v}${po.sp}${po.unit}`:`${v} 份`+(f.amount?`（每份${f.amount}）`:'')}
+function scaleFood(f,po,v){
+  const k=v/po.n,g=x=>x==null?null:Math.round(x*k);
+  return{kcal:Math.round((f.kcal||0)*k),carb:g(f.carb),protein:g(f.protein),fat:g(f.fat)}}
+let por=null;  // 份量面板状态：{f,po,v,mt}
+function openPortion(id){
   const f=foods.find(x=>x.id===id);if(!f)return;
-  const now=new Date(),hm=now.toTimeString().slice(0,5),mt=guessMeal(hm);
-  const L=chat[date]=chat[date]||[];
-  L.push({p:{date,reply:`常吃食物：${f.name}，可调整餐次后确认`,workouts:[],weights:[],sleeps:[],
-    meals:[{time:date===ymd(now)?hm:MTIME[mt],meal_type:mt,name:f.name,amount:f.amount||'',kcal:Math.round(f.kcal),carb:f.carb,protein:f.protein,fat:f.fat}]}});
-  drawChat()}
+  const po=portionOf(f);por={f,po,v:po.last||po.n,mt:guessMeal(new Date().toTimeString().slice(0,5))};
+  openSheet(`<div class="sh-hd"><b>${esc(f.name)}</b><span>基准 ${esc(f.amount||'1 份')} · ${Math.round(f.kcal)} kcal</span></div>
+    <div class="qty"><button aria-label="减少" onclick="stepQty(-1)">－</button><label><input id="q-v" type="number" step="any" min="0" inputmode="decimal" aria-label="份量" oninput="setQty(this.value)">${esc(po.unit)}</label><button aria-label="增加" onclick="stepQty(1)">＋</button></div>
+    <div class="qch">${qtyChips(po).map(v=>`<button data-v="${v}" onclick="setQty(${v},1)">${v}${esc(po.unit)}${v===po.last?' · 上次':''}</button>`).join('')}</div>
+    <div class="qres" id="q-r"></div>
+    <div class="chk" style="justify-content:center">${MT.map(t=>`<label><input type="radio" name="pmt" ${t===por.mt?'checked':''} onchange="por.mt='${t}'">${MI[t]} ${t}</label>`).join('')}</div>
+    <div class="btns"><button class="btn" onclick="closeSheet()">取消</button><button class="btn p" id="q-ok" onclick="recordFood()">记录</button></div>`);
+  setQty(por.v,1)}
+// fill=1 时同时改输入框；用户正在输入时不改，避免光标跳动
+function setQty(v,fill){
+  v=+v;por.v=v>0?v:0;
+  if(fill)$('#q-v').value=por.v;
+  const x=scaleFood(por.f,por.po,por.v),mac=macTxt(x);
+  $('#q-r').innerHTML=`<b>${x.kcal} kcal</b>${mac}`;
+  $('#q-ok').disabled=!por.v;
+  document.querySelectorAll('.qch button').forEach(b=>b.classList.toggle('on',+b.dataset.v===por.v))}
+function stepQty(d){const{po,v}=por;setQty(Math.max(po.step,r2(v+d*po.step)),1)}
+async function recordFood(){
+  const{f,po,v,mt}=por,k=$('#q-ok');if(!v||k.disabled)return;
+  const now=new Date(),amount=fmtAmt(f,po,v);
+  k.disabled=true;k.textContent='记录中…';
+  try{
+    const r=await api('commit',{method:'POST',body:{date,meals:[{time:date===ymd(now)?now.toTimeString().slice(0,5):MTIME[mt],meal_type:mt,name:f.name,amount,...scaleFood(f,po,v)}]}});
+    closeSheet();await render();
+    toast(`已记录 ${f.name} ${amount}`,{action:'撤销',onAction:()=>undoRecord(r.meal_ids[0])});
+    refreshFoods();
+  }catch(e){toast('记录失败：'+e.message,{type:'err'});k.disabled=false;k.textContent='记录'}}
+async function undoRecord(id){
+  try{await api('meals/'+id,{method:'DELETE'});await render();toast('已撤销');refreshFoods()}
+  catch(e){toast('撤销失败：'+e.message,{type:'err'})}}
+// 饮食有增减后，刷新“上次吃的量”和快捷栏排序
+function refreshFoods(){reloadFoods().catch(()=>{})}
 $('#file').onchange=async e=>{for(const f of e.target.files)imgs.push(await shrink(f));e.target.value='';badge()};
 $('#cam').onchange=async e=>{for(const f of e.target.files)imgs.push(await shrink(f));e.target.value='';badge()};
 $('#txt').oninput=e=>{e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'};
@@ -560,7 +651,7 @@ let foodChat=[];  // 仅内存：{me,n} 用户消息 | {err,load} 处理中/出�
 const FTXT=['name','amount'];  // 文本字段，其余为数值
 function renderFood(){
   $('#main').innerHTML=`<div class="card"><div class="sec">🍴 添加常吃食物</div>
-    <div class="fintro">像记录页一样，用文字描述或拍一张食物/营养成分表，例如「无糖酸奶 200g」「公司楼下的鸡胸肉沙拉」。确认后存为常吃食物，以后在记录页一键添加。份量写清楚，估算会更准。</div>
+    <div class="fintro">像记录页一样，用文字描述或拍一张食物/营养成分表，例如「无糖酸奶 200g」「公司楼下的鸡胸肉沙拉」。确认后存为常吃食物。份量是换算基准，建议写成「100g」「1 个」这样，以后记录时再填实际吃了多少。</div>
     <button class="btn adv" onclick="foodManual()">✍️ 手动填写</button></div><div id="fchat"></div>`;
   drawFoodChat()}
 function drawFoodChat(){
@@ -590,13 +681,13 @@ async function foodFin(i,s){
   if(s===2){m.done=2;return drawFoodChat()}
   const ok=v=>v!=null&&!isNaN(v);
   if(m.items.some(x=>!String(x.name||'').trim()||!ok(x.kcal)))return toast('每个食物都要填名称和热量',{type:'err'});
-  m.busy=1;drawFoodChat();let saved=0;
+  m.busy=1;drawFoodChat();let saved=0,upd=0;
   try{
     for(const x of m.items){
-      await api('foods',{method:'POST',body:{name:String(x.name).trim(),amount:String(x.amount||'').trim(),kcal:x.kcal,
+      const r=await api('foods',{method:'POST',body:{name:String(x.name).trim(),amount:String(x.amount||'').trim(),kcal:x.kcal,
         carb:ok(x.carb)?x.carb:null,protein:ok(x.protein)?x.protein:null,fat:ok(x.fat)?x.fat:null}});
-      saved++}
-    m.done=1;toast(`已保存 ${saved} 个常吃食物`);
+      saved++;if(r.updated)upd++}
+    m.done=1;toast(`已保存 ${saved} 个常吃食物`+(upd?`（${upd} 个同名的已更新）`:''));
   }catch(e){m.items.splice(0,saved);toast('保存失败：'+e.message,{type:'err'})}  // 已保存的不再重复提交
   m.busy=0;drawFoodChat();
   api('foods').then(fs=>{foods=fs;drawQuick()}).catch(()=>{})}
@@ -765,7 +856,7 @@ function drawSet(p,gs,fs){
       <div class="gmeta"><span>目标日期: ${esc(g.target_date)}${expired?' (已过期，已自动停用)':` (剩余 ${days} 天)`}</span><span>创建日期: ${esc(g.created_date)} (起始 ${g.start_weight_kg} kg)</span></div>
       <div class="ga"><label class="sw" title="${expired?'已过期，修改目标日期后可启用':'启用'}"><input type="checkbox" ${g.enabled?'checked':''} ${expired?'disabled':''} onchange="toggleGoal(${g.id},this.checked)"><i></i></label><button onclick="openGoal(${g.id})">编辑</button><button class="d" onclick="delGoal(${g.id})">删除</button></div></div>`}
   h+=`<button class="gadd" onclick="openGoal()">＋ 新建目标</button></div>`;
-  h+=`<div class="mcard"><div class="msec">${I.food}常吃食物<em style="font-style:normal;font-weight:400;font-size:12px;color:var(--sub);margin-left:auto">记录页输入框上方可一键添加</em></div>`;
+  h+=`<div class="mcard"><div class="msec">${I.food}常吃食物<em style="font-style:normal;font-weight:400;font-size:12px;color:var(--sub);margin-left:auto">份量是换算基准，记录时可改</em></div>`;
   if(!fs.length)h+=`<div class="empty">还没有常吃食物。可以在这里用文字或拍照添加，或在记录页点饮食右侧的 ☆ 收藏</div>`;
   h+=fs.map(f=>`<div class="frow"><div class="n">${esc(f.name)}<small>${esc(f.amount||'')}${f.amount?' · ':''}${Math.round(f.kcal)} kcal${macTxt(f)?' · '+macTxt(f):''}</small></div>
     <div class="ga"><button onclick="openFood(${f.id})">编辑</button><button class="d" onclick="del('foods',${f.id})">删除</button></div></div>`).join('');
@@ -804,7 +895,7 @@ function openFood(id){
   const num=(k,l)=>`<div><label>${l}</label><input class="f" id="fd-${k}" type="number" inputmode="numeric" value="${f[k]!=null?Math.round(f[k]):''}"></div>`;
   openDlg({title:'编辑常吃食物',ok:'保存',body:`<div style="text-align:left">
     <label style="margin-top:0">名称</label><input class="f" id="fd-name" value="${esc(f.name)}" placeholder="如：鸡胸肉">
-    <label>份量</label><input class="f" id="fd-amount" value="${esc(f.amount||'')}" placeholder="如：150g">
+    <label>基准份量（记录时按它换算）</label><input class="f" id="fd-amount" value="${esc(f.amount||'')}" placeholder="如：150g">
     <label>热量 (kcal)</label><input class="f" id="fd-kcal" type="number" inputmode="numeric" value="${Math.round(f.kcal)}">
     <div class="fgrid">${num('carb','碳水 g')}${num('protein','蛋白 g')}${num('fat','脂肪 g')}</div></div>`,
     onOk:async()=>{

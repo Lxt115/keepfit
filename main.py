@@ -630,6 +630,7 @@ class Food(BaseModel):
     carb: float | None = None
     protein: float | None = None
     fat: float | None = None
+    restore: bool = False  # 撤销删除：原样恢复，不覆盖其他同名食物
 
 
 def check_food(f: Food):
@@ -642,33 +643,49 @@ def check_food(f: Food):
 
 @app.get("/api/foods")
 def foods_list(uid: int = Depends(auth)):
-    """常吃食物"""
+    """常吃食物；附带最近一次吃的份量（按名称匹配饮食记录），最近吃过的排前面，没吃过的排最后"""
     with closing(db()) as c:
-        return [dict(r) for r in c.execute("SELECT * FROM foods WHERE user_id=? ORDER BY id", (uid,))]
+        foods = [dict(r) for r in c.execute("SELECT * FROM foods WHERE user_id=? ORDER BY id", (uid,))]
+        # SQLite 约定：与 MAX() 同时查询的普通列取自最大值所在的那一行
+        last = {r["n"]: r for r in c.execute(
+            """SELECT TRIM(name) n, amount, MAX(date||' '||COALESCE(time,'')||' '||printf('%012d',id)) t FROM meals
+               WHERE user_id=? AND TRIM(name) IN (SELECT name FROM foods WHERE user_id=?) GROUP BY TRIM(name)""",
+            (uid, uid))}
+    for f in foods:
+        r = last.get(f["name"])
+        f["last_amount"], f["last_used"] = (r["amount"] or "", r["t"][:10]) if r else (None, None)
+    foods.sort(key=lambda f: last[f["name"]]["t"] if f["name"] in last else "", reverse=True)
+    return foods
 
 
 @app.post("/api/foods")
 def food_create(f: Food, uid: int = Depends(auth)):
-    """新增常吃食物；同名同份量的已存在时更新其数值，避免重复"""
+    """新增常吃食物；份量只是换算基准，同名即同一食物：已存在时更新其基准份量和数值"""
     check_food(f)
     vals = (f.kcal, f.carb, f.protein, f.fat)
     with closing(db()) as c:
-        r = c.execute("SELECT id FROM foods WHERE user_id=? AND name=? AND COALESCE(amount,'')=?",
-                      (uid, f.name, f.amount)).fetchone()
+        # 旧数据可能有同名不同份量的多条：优先更新份量也相同的那条
+        r = c.execute("""SELECT id FROM foods WHERE user_id=? AND name=? AND (?=0 OR COALESCE(amount,'')=?)
+                         ORDER BY COALESCE(amount,'')=? DESC, id LIMIT 1""",
+                      (uid, f.name, f.restore, f.amount, f.amount)).fetchone()
         if r:
-            c.execute("UPDATE foods SET kcal=?,carb=?,protein=?,fat=? WHERE id=?", (*vals, r["id"]))
+            c.execute("UPDATE foods SET amount=?,kcal=?,carb=?,protein=?,fat=? WHERE id=?", (f.amount, *vals, r["id"]))
             fid = r["id"]
         else:
             fid = c.execute("INSERT INTO foods(user_id,name,amount,kcal,carb,protein,fat) VALUES(?,?,?,?,?,?,?)",
                             (uid, f.name, f.amount, *vals)).lastrowid
         c.commit()
-    return {"id": fid}
+    return {"id": fid, "updated": bool(r)}
 
 
 @app.put("/api/foods/{fid}")
 def food_update(fid: int, f: Food, uid: int = Depends(auth)):
     check_food(f)
     with closing(db()) as c:
+        if c.execute("""SELECT 1 FROM foods WHERE user_id=? AND name=? AND id<>?
+                        AND name<>(SELECT name FROM foods WHERE id=? AND user_id=?)""",
+                     (uid, f.name, fid, fid, uid)).fetchone():  # 只拦改名撞名，旧的同名多条仍可编辑
+            raise HTTPException(400, "已有同名的常吃食物")
         n = c.execute("UPDATE foods SET name=?,amount=?,kcal=?,carb=?,protein=?,fat=? WHERE id=? AND user_id=?",
                       (f.name, f.amount, f.kcal, f.carb, f.protein, f.fat, fid, uid)).rowcount
         c.commit()
@@ -1048,11 +1065,15 @@ class Commit(BaseModel):
 
 @app.post("/api/commit")
 def commit(b: Commit, uid: int = Depends(auth)):
+    """写入一批记录；返回新增饮食的 id，供前端“撤销”"""
+    meal_ids = []
     with closing(db()) as c:
         for m in b.meals:
-            c.execute("INSERT INTO meals(user_id,date,time,meal_type,name,amount,kcal,carb,protein,fat) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      (uid, b.date, m.get("time"), m.get("meal_type"), m.get("name"), m.get("amount"), m.get("kcal", 0),
-                       m.get("carb"), m.get("protein"), m.get("fat")))
+            cur = c.execute(
+                "INSERT INTO meals(user_id,date,time,meal_type,name,amount,kcal,carb,protein,fat) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (uid, b.date, m.get("time"), m.get("meal_type"), m.get("name"), m.get("amount"), m.get("kcal", 0),
+                 m.get("carb"), m.get("protein"), m.get("fat")))
+            meal_ids.append(cur.lastrowid)
         for w in b.workouts:
             c.execute("INSERT INTO workouts(user_id,date,name,detail,kcal) VALUES(?,?,?,?,?)",
                       (uid, b.date, w.get("name"), w.get("detail"), w.get("kcal", 0)))
@@ -1064,7 +1085,7 @@ def commit(b: Commit, uid: int = Depends(auth)):
                       (uid, b.date, x.get("sleep_time"), x.get("wake_time"),
                        x.get("nap_sleep_time"), x.get("nap_wake_time"), x.get("note")))
         c.commit()
-    return {"ok": True}
+    return {"ok": True, "meal_ids": meal_ids}
 
 
 @app.middleware("http")
